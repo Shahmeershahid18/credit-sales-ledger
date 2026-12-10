@@ -185,6 +185,58 @@ export type CustomerMargin = {
   uncosted: number; // sales without a cost price, left out of `cost`
 };
 
+/** One sale in the month-wise profit summary: per-unit rate, cost and margin, and the profit */
+export type ProfitSummaryLine = {
+  id: string;
+  product: string;
+  date: string; // YYYY-MM-DD
+  quantity: number;
+  unit: string;
+  rate: number; // per unit
+  cost: number | null; // per unit: saved with the sale, else the cost price; null when unknown
+  margin: number | null; // per unit
+  profit: number | null; // margin × quantity
+  amount: number; // quantity × rate
+};
+
+/** Quantity totals, one per kind of unit (bags and tons are not added together); empty when none */
+export type QuantityTotal = { value: number; unit: string }[];
+
+export type ProfitSummaryCustomer = {
+  id: string;
+  name: string;
+  lines: ProfitSummaryLine[]; // by date
+  quantity: QuantityTotal;
+  profit: number; // lines with a known cost
+};
+
+/** A customer return in the month, with the profit it takes back */
+export type ProfitSummaryReturn = {
+  id: string;
+  customerId: string;
+  customer: string;
+  product: string | null; // the sale it was returned from, when linked
+  date: string;
+  quantity: number | null; // amount ÷ that sale's rate, when linked
+  unit: string | null;
+  amount: number;
+  profitReversed: number | null; // the margin on the returned goods; null when no cost is known
+};
+
+/** Month-wise profit summary: customer by customer, sale by sale (from the cost of each sale) */
+export type ProfitSummary = {
+  month: string; // YYYY-MM
+  customers: ProfitSummaryCustomer[]; // A–Z
+  returns: ProfitSummaryReturn[]; // by date
+  quantity: QuantityTotal; // all sales
+  returnQuantity: QuantityTotal;
+  grossProfit: number;
+  returnsReversed: number;
+  expenses: number;
+  netProfit: number; // gross profit − profit reversed by returns − expenses
+  uncosted: { count: number; amount: number }; // sales without any cost, left out of the profit
+};
+
 export type ProfitReport = {
   month: ProfitMonth;
   previous: ProfitMonth;

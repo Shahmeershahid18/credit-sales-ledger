@@ -8,7 +8,7 @@ import { MonthPicker } from '@/components/MonthPicker';
 import { CsvExportButton } from '@/components/CsvExportButton';
 import { MethodBadge, ProfitSummary } from '@/components/ProfitSummary';
 import { PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { Boxes, Plus, Tags } from 'lucide-react';
+import { Boxes, FileDown, Plus, Tags } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Profit and loss' };
@@ -51,6 +51,14 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
         actions={
           <>
             <MonthPicker currentMonth={month} basePath="/profit" />
+            {/* A plain link: the browser downloads the file the route sends */}
+            <a
+              href={`/profit/pdf?month=${month}`}
+              className="h-9 px-3.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 inline-flex items-center gap-2 shadow-xs"
+            >
+              <FileDown className="w-4 h-4" />
+              Profit summary PDF
+            </a>
             <CsvExportButton
               filename={`profit-${history[0].month}-to-${month}`}
               headers={['Month', 'Sales', 'Customer returns', 'Net sales', 'Sold items cost', 'Gross profit', 'Expenses', 'Net profit', 'Cost basis']}

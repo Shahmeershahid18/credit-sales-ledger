@@ -1,4 +1,21 @@
-import { BusinessEntry, BusinessEntryKind, CreditSale, CustomerMargin, CustomerPrice, CustomerPriceRow, ItemMargin, Material, Payment, ProfitMonth, StockCount } from './types';
+import {
+  BusinessEntry,
+  BusinessEntryKind,
+  CreditSale,
+  CustomerMargin,
+  CustomerPrice,
+  CustomerPriceRow,
+  ItemMargin,
+  Material,
+  Payment,
+  ProfitMonth,
+  ProfitSummary,
+  ProfitSummaryCustomer,
+  ProfitSummaryLine,
+  ProfitSummaryReturn,
+  QuantityTotal,
+  StockCount,
+} from './types';
 import { shiftMonth, unitGroup } from './format';
 
 // Profit and loss, worked out the same way in demo mode and live mode.
@@ -323,4 +340,144 @@ export function toCustomerRates(rows: CustomerPriceRow[]): Record<string, Custom
 export function pricePer(value: number, from: string, to: string): number | null {
   const share = convertQuantity(1, to, from); // how many `from` units are in one `to` unit
   return share === null ? null : Math.round(value * share * 100) / 100;
+}
+
+// ---------------------------------------------------------------------------
+// Month-wise profit summary: customer by customer, sale by sale
+// ---------------------------------------------------------------------------
+
+export type SummarySale = Pick<
+  CreditSale,
+  'id' | 'customer_id' | 'kind' | 'sale_date' | 'material' | 'quantity' | 'unit' | 'rate' | 'amount' | 'is_opening' | 'cost_rate'
+>;
+export type SummaryReturn = Pick<Payment, 'id' | 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'>;
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** What one unit of a sale cost: the cost saved with it, else the customer's or the general cost price */
+export function unitCost(sale: Pick<SummarySale, 'customer_id' | 'material' | 'unit' | 'cost_rate'>, book: CostBook): number | null {
+  if (sale.cost_rate !== null && sale.cost_rate !== undefined) return Number(sale.cost_rate);
+  const price = costPriceFor(sale.customer_id, sale.material, book);
+  return price ? pricePer(price.cost_price, price.unit, sale.unit) : null;
+}
+
+/**
+ * Adds quantities up, one total per kind of unit: "50 pcs" + "5 truck" stay apart, kg and
+ * tons are added together (in kg when every one is kg, else in tons)
+ */
+export function totalQuantity(items: { quantity: number; unit: string }[]): QuantityTotal {
+  const groups = new Map<string, { quantity: number; unit: string }[]>();
+  for (const i of items) {
+    const key = unitGroup(i.unit).key;
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  }
+  return [...groups.values()].map((group) => {
+    const sameUnit = new Set(group.map((i) => nameKey(i.unit))).size === 1;
+    const unit = sameUnit ? group[0].unit : unitGroup(group[0].unit).unit;
+    return { value: total(group, (i) => convertQuantity(i.quantity, i.unit, unit) ?? 0), unit };
+  });
+}
+
+/**
+ * The month's sales, customer by customer and sale by sale, with rate, cost and margin per
+ * unit and the profit; then the customer returns and the profit they take back; then the
+ * overall net profit after expenses. `sales` may also hold older sales that a return links to.
+ */
+export function buildProfitSummary(
+  month: string,
+  input: {
+    sales: SummarySale[];
+    returns: SummaryReturn[];
+    materials: ProfitCost[];
+    customerCosts: ProfitCustomerCost[];
+    expenses: number;
+  },
+  names: Map<string, string>
+): ProfitSummary {
+  const book = costBook(input.materials, input.customerCosts);
+  const salesById = new Map(input.sales.map((s) => [s.id, s]));
+  const nameOf = (id: string) => names.get(id) ?? 'Unknown';
+
+  const customers = new Map<string, ProfitSummaryCustomer & { costedAmount: number }>();
+  const uncosted = { count: 0, amount: 0 };
+  const sold = input.sales
+    .filter((s) => s.kind === 'customer' && !s.is_opening && inMonth(s.sale_date, month))
+    .sort((a, b) => a.sale_date.localeCompare(b.sale_date) || a.material.localeCompare(b.material));
+
+  for (const s of sold) {
+    const quantity = Number(s.quantity);
+    const rate = Number(s.rate);
+    const cost = unitCost(s, book);
+    const margin = cost === null ? null : round2(rate - cost);
+    const line: ProfitSummaryLine = {
+      id: s.id,
+      product: s.material.trim(),
+      date: s.sale_date,
+      quantity,
+      unit: s.unit,
+      rate,
+      cost,
+      margin,
+      profit: margin === null ? null : round2(margin * quantity),
+      amount: Number(s.amount),
+    };
+    const c = customers.get(s.customer_id) ?? { id: s.customer_id, name: nameOf(s.customer_id), lines: [] as ProfitSummaryLine[], quantity: [], profit: 0, costedAmount: 0 };
+    c.lines.push(line);
+    if (line.profit === null) {
+      uncosted.count += 1;
+      uncosted.amount += line.amount;
+    } else {
+      c.profit += line.profit;
+      c.costedAmount += line.amount;
+    }
+    customers.set(s.customer_id, c);
+  }
+  for (const c of customers.values()) c.quantity = totalQuantity(c.lines);
+
+  // Returns take back the margin on the goods: the linked sale's, else the customer's this month
+  const returns: ProfitSummaryReturn[] = input.returns
+    .filter((r) => r.kind === 'customer' && !r.is_opening && inMonth(r.payment_date, month))
+    .sort((a, b) => a.payment_date.localeCompare(b.payment_date))
+    .map((r) => {
+      const amount = Number(r.amount);
+      const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
+      const customer = customers.get(r.customer_id);
+      let ratio: number | null = null;
+      if (sale && Number(sale.rate) > 0) {
+        const cost = unitCost(sale, book);
+        if (cost !== null) ratio = (Number(sale.rate) - cost) / Number(sale.rate);
+      }
+      if (ratio === null && customer && customer.costedAmount > 0) ratio = customer.profit / customer.costedAmount;
+      return {
+        id: r.id,
+        customerId: r.customer_id,
+        customer: nameOf(r.customer_id),
+        product: sale ? sale.material.trim() : null,
+        date: r.payment_date,
+        quantity: sale && Number(sale.rate) > 0 ? Math.round((amount / Number(sale.rate)) * 1000) / 1000 : null,
+        unit: sale ? sale.unit : null,
+        amount,
+        profitReversed: ratio === null ? null : round2(amount * ratio),
+      };
+    });
+
+  const list: ProfitSummaryCustomer[] = [...customers.values()]
+    .map((c) => ({ id: c.id, name: c.name, lines: c.lines, quantity: c.quantity, profit: round2(c.profit) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const grossProfit = round2(total(list, (c) => c.profit));
+  const returnsReversed = round2(total(returns, (r) => r.profitReversed ?? 0));
+  return {
+    month,
+    customers: list,
+    returns,
+    quantity: totalQuantity(sold.map((s) => ({ quantity: Number(s.quantity), unit: s.unit }))),
+    returnQuantity: totalQuantity(
+      returns.filter((r) => r.quantity !== null && r.unit).map((r) => ({ quantity: r.quantity!, unit: r.unit! }))
+    ),
+    grossProfit,
+    returnsReversed,
+    expenses: input.expenses,
+    netProfit: round2(grossProfit - returnsReversed - input.expenses),
+    uncosted,
+  };
 }

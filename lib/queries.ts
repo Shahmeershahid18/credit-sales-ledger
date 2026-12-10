@@ -22,7 +22,7 @@ import {
   topBalances,
   buildQuantityHistory,
 } from './store';
-import { buildCustomerMargins, buildItemMargins, buildProfitMonths, convertQuantity, costBook, expensesByCategory, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
+import { buildCustomerMargins, buildItemMargins, buildProfitSummary, buildProfitMonths, convertQuantity, costBook, expensesByCategory, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -49,6 +49,7 @@ import {
   PartyStatement,
   ProfitMonth,
   ProfitReport,
+  ProfitSummary,
   QuantityHistory,
   ReturnEntry,
   Payment,
@@ -1889,6 +1890,97 @@ export async function getProfitReport(month: string, historyMonths = 12): Promis
     customers: buildCustomerMargins(month, inputs.sales, inputs.returns, book, new Map(parties.map((p) => [p.id, p.name]))),
     expensesByCategory: expensesByCategory(month, inputs.entries),
   };
+}
+
+/**
+ * The month-wise profit summary of `month` (YYYY-MM): every customer's sales with rate, cost
+ * and margin, the customer returns, and net profit after expenses. Null before the profit
+ * migration.
+ */
+export async function getProfitSummary(month: string): Promise<ProfitSummary | null> {
+  const start = monthStart(month);
+  const end = nextMonthStart(month);
+  const ctx = await getCtx();
+  const parties = await getParties();
+  const names = new Map(parties.map((p) => [p.id, p.name]));
+
+  if (!ctx) {
+    const d = getDemoData();
+    const expenses = d.businessEntries
+      .filter((e) => e.kind === 'expense' && e.entry_date >= start && e.entry_date < end)
+      .reduce((t, e) => t + e.amount, 0);
+    return buildProfitSummary(
+      month,
+      { sales: d.sales, returns: d.payments.filter((p) => p.method === 'return'), materials: d.materials, customerCosts: d.customerPrices, expenses },
+      names
+    );
+  }
+
+  const { db, ownerId } = ctx;
+  try {
+    const [sales, returns, entries, materials, customerCosts] = await Promise.all([
+      fetchAll((a, b) =>
+        db
+          .from('credit_sales')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('kind', 'customer')
+          .eq('is_opening', false)
+          .gte('sale_date', start)
+          .lt('sale_date', end)
+          .order('id')
+          .range(a, b)
+      ),
+      fetchAll((a, b) =>
+        db
+          .from('payments')
+          .select('*')
+          .eq('owner_id', ownerId)
+          .eq('kind', 'customer')
+          .eq('method', 'return')
+          .gte('payment_date', start)
+          .lt('payment_date', end)
+          .order('id')
+          .range(a, b)
+      ),
+      fetchAll((a, b) =>
+        db
+          .from('business_entries')
+          .select('id, amount')
+          .eq('owner_id', ownerId)
+          .eq('kind', 'expense')
+          .gte('entry_date', start)
+          .lt('entry_date', end)
+          .order('id')
+          .range(a, b)
+      ),
+      fetchAll((a, b) => db.from('materials').select('id, name, unit, cost_price').eq('owner_id', ownerId).order('id').range(a, b)),
+      fetchCustomerPrices(ctx),
+    ]);
+
+    // Returns can come from a sale of an earlier month: load those sales too
+    const monthSales = sales.map(toSale);
+    const known = new Set(monthSales.map((x) => x.id));
+    const linkedIds = [...new Set(returns.map((r) => r.sale_id).filter((id): id is string => Boolean(id) && !known.has(id!)))];
+    const linked = linkedIds.length
+      ? check(await db.from('credit_sales').select('*').eq('owner_id', ownerId).in('id', linkedIds)).map(toSale)
+      : [];
+
+    return buildProfitSummary(
+      month,
+      {
+        sales: [...monthSales, ...linked],
+        returns: returns.map(toPayment),
+        materials: materials.map((m) => ({ ...m, cost_price: m.cost_price === null ? null : num(m.cost_price) })),
+        customerCosts,
+        expenses: entries.reduce((t, e) => t + num(e.amount), 0),
+      },
+      names
+    );
+  } catch (err) {
+    if (err instanceof SchemaUpdateError) return null;
+    throw err;
+  }
 }
 
 /** Expenses, investments and withdrawals dated from `start` up to (not including) `end`, newest first */

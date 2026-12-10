@@ -116,6 +116,11 @@ login, and anything you add is lost when the server restarts. A banner in the ap
 - **Stock** (`/stock`): at the end of each month enter the raw material and finished goods in hand
   (item, quantity, unit, rate). That is the month's closing stock and the next month's opening stock. A new
   count copies the items and rates of the last one.
+- **Profit summary PDF** (button on the Profit page, `/profit/pdf?month=2026-11`): month-wise profit summary with
+  one table per customer (each sale: date, quantity, rate, cost, margin and profit per unit and in total), the
+  customer returns with the profit they reverse (the margin on the returned goods), and an overall summary:
+  gross profit − returns − expenses = net profit. It uses the cost saved with each sale, so it can differ from
+  the stock-counted figure on the Profit page.
 - **Cost prices** (`/profit/cost-prices`): what one unit of each saved product costs you to make, with the
   margin at its sale rate. kg and tons are converted.
 - **Customer-specific prices** (**Prices** on a customer page, `/customers/[id]/prices`): a customer's own sale
