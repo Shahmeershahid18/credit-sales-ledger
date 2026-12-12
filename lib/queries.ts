@@ -1940,8 +1940,14 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
       fetchCustomerPrices(ctx),
       fetchCostHistory(ctx),
     ]);
+    // Returns can link to a sale older than these months: load those sales too, for their margin
+    const known = new Set(sales.map((x) => x.id));
+    const linkedIds = [...new Set(returns.map((r) => r.sale_id).filter((id): id is string => Boolean(id) && !known.has(id!)))];
+    const linked = linkedIds.length
+      ? check(await db.from('credit_sales').select('*').eq('owner_id', ownerId).in('id', linkedIds)).map(toSale)
+      : [];
     return {
-      sales,
+      sales: [...sales, ...linked],
       returns: returns.map(toPayment),
       entries: entries.map((e) => ({ ...e, kind: toEntryKind(e.kind), amount: num(e.amount) })),
       counts: counts.map((c) => ({ month: c.month.slice(0, 7), total: num(c.total) })),

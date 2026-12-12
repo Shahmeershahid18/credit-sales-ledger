@@ -126,8 +126,8 @@ function MethodNote({ month: m, isCurrentMonth }: { month: ProfitMonth; isCurren
       {uncostedTotal > 0 && (
         <p className="text-amber-700">
           No cost price for {m.uncosted.slice(0, 3).map((u) => u.name).join(', ')}
-          {m.uncosted.length > 3 ? ` and ${m.uncosted.length - 3} more` : ''} ({formatRs(uncostedTotal)} of sales), so their cost is
-          left out.{' '}
+          {m.uncosted.length > 3 ? ` and ${m.uncosted.length - 3} more` : ''} ({formatRs(uncostedTotal)} of sales), so no profit is
+          counted on them.{' '}
           <Link href="/profit/cost-prices" className="font-medium text-emerald-700 hover:text-emerald-800">
             Set cost prices
           </Link>

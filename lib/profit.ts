@@ -34,7 +34,7 @@ import { shiftMonth, unitGroup } from './format';
 
 export type ProfitSale = Pick<
   CreditSale,
-  'id' | 'customer_id' | 'kind' | 'sale_date' | 'material' | 'quantity' | 'unit' | 'amount' | 'is_opening' | 'cost_rate'
+  'id' | 'customer_id' | 'kind' | 'sale_date' | 'material' | 'quantity' | 'unit' | 'rate' | 'amount' | 'is_opening' | 'cost_rate'
 >;
 // method 'return' only; the details (product, quantity, rate) are there when they were entered
 export type ProfitReturn = Pick<Payment, 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'> &
@@ -168,7 +168,9 @@ export function saleUnitCost(
  * cost when it is that product, else the product's cost on the return date. Null without
  * details or a cost.
  */
-export function returnCost(r: ProfitReturn, book: CostBook, salesById: Map<string, ProfitSale>): number | null {
+type LinkedSale = Pick<ProfitSale, 'customer_id' | 'material' | 'unit' | 'sale_date' | 'cost_rate' | 'rate'>;
+
+export function returnCost(r: ProfitReturn, book: CostBook, salesById: Map<string, LinkedSale>): number | null {
   if (!r.return_material || !r.return_quantity) return null;
   const unit = r.return_unit || 'kg';
   const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
@@ -179,6 +181,34 @@ export function returnCost(r: ProfitReturn, book: CostBook, salesById: Map<strin
   }
   const c = unitCostOn(r.customer_id, r.return_material, unit, r.payment_date, book);
   return c ? Number(r.return_quantity) * c.value : null;
+}
+
+/**
+ * The profit a customer return takes back. The same rule is used by the profit page, the
+ * customer margins and the profit summary PDF:
+ * - a detailed return (product and quantity): its amount less what those goods cost you
+ *   (null when the product has no cost anywhere: its sales counted no profit either)
+ * - else the linked sale's margin share of the amount
+ * - else the customer's margin share on their costed sales that month (`customerShare`)
+ * - else null: unknown, so no profit is taken back
+ */
+export function returnProfitBack(
+  r: ProfitReturn,
+  book: CostBook,
+  salesById: Map<string, LinkedSale>,
+  customerShare: number | null
+): number | null {
+  const amount = Number(r.amount);
+  if (r.return_material && r.return_quantity) {
+    const cost = returnCost(r, book, salesById);
+    return cost === null ? null : amount - cost;
+  }
+  const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
+  if (sale && Number(sale.rate) > 0) {
+    const c = saleUnitCost(sale, book);
+    if (c) return (amount * (Number(sale.rate) - c.value)) / Number(sale.rate);
+  }
+  return customerShare === null ? null : amount * customerShare;
 }
 
 /** The cost price used for a customer's sale of a product: theirs, else the general one */
@@ -218,34 +248,31 @@ export function buildProfitMonths(months: string[], input: ProfitInputs): Profit
       (r) => Number(r.amount)
     );
 
-    // Estimate: sales at cost price; products without one are listed
+    // Estimate: sales at their cost. A sale without any cost counts no profit (its cost is
+    // taken as its amount); those products are listed. Same rule as the profit summary PDF.
     let estimate = 0;
-    let costedSales = 0;
     const uncosted = new Map<string, { name: string; amount: number }>();
+    const byCustomer = new Map<string, { sales: number; cost: number }>();
     for (const s of sold) {
       const cost = saleCost(s, costs);
       if (cost === null) {
         const u = uncosted.get(nameKey(s.material)) ?? { name: s.material.trim(), amount: 0 };
         u.amount += Number(s.amount);
         uncosted.set(nameKey(s.material), u);
+        estimate += Number(s.amount);
       } else {
         estimate += cost;
-        costedSales += Number(s.amount);
+        const c = byCustomer.get(s.customer_id) ?? { sales: 0, cost: 0 };
+        c.sales += Number(s.amount);
+        c.cost += cost;
+        byCustomer.set(s.customer_id, c);
       }
     }
-    // Goods returned by customers come back at cost: a detailed return at its product's cost,
-    // else at the linked sale's cost ratio, or the month's
-    const monthRatio = costedSales > 0 ? estimate / costedSales : 0;
+    // Goods returned by customers come back at their amount less the profit they take back
     for (const r of customerReturns) {
-      const detailed = returnCost(r, costs, salesById);
-      if (detailed !== null) {
-        estimate -= detailed;
-        continue;
-      }
-      const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
-      const saleCostValue = sale ? saleCost(sale, costs) : null;
-      const ratio = sale && saleCostValue !== null && Number(sale.amount) > 0 ? saleCostValue / Number(sale.amount) : monthRatio;
-      estimate -= Number(r.amount) * ratio;
+      const c = byCustomer.get(r.customer_id);
+      const back = returnProfitBack(r, costs, salesById, c && c.sales > 0 ? (c.sales - c.cost) / c.sales : null) ?? 0;
+      estimate -= Number(r.amount) - back;
     }
 
     const openingStock = counts.get(shiftMonth(month, -1)) ?? null;
@@ -360,15 +387,14 @@ export function buildCustomerMargins(
       r.costedSales += Number(s.amount);
     }
   }
-  // Returned goods come back at cost: a detailed return at its product's cost, else at the
-  // customer's own cost ratio this month
-  const ratios = new Map([...rows.values()].map((r) => [r.id, r.costedSales > 0 ? r.cost / r.costedSales : 0]));
+  // Returned goods come back at their amount less the profit they take back (see returnProfitBack)
+  const shares = new Map([...rows.values()].map((r) => [r.id, r.costedSales > 0 ? (r.costedSales - r.cost) / r.costedSales : null]));
   const salesById = new Map(sales.map((x) => [x.id, x]));
   for (const ret of returns) {
     if (ret.kind !== 'customer' || ret.is_opening || !inMonth(ret.payment_date, month)) continue;
     const r = row(ret.customer_id);
     r.returned += Number(ret.amount);
-    r.cost -= returnCost(ret, book, salesById) ?? Number(ret.amount) * (ratios.get(r.id) ?? 0);
+    r.cost -= Number(ret.amount) - (returnProfitBack(ret, book, salesById, shares.get(r.id) ?? null) ?? 0);
   }
   return [...rows.values()]
     .map((r) => ({ id: r.id, name: r.name, sales: r.sales, returned: r.returned, cost: r.cost, uncosted: r.uncosted }))
@@ -455,7 +481,7 @@ export function totalQuantity(items: { quantity: number; unit: string }[]): Quan
   return [...groups.values()].map((group) => {
     const sameUnit = new Set(group.map((i) => nameKey(i.unit))).size === 1;
     const unit = sameUnit ? group[0].unit : unitGroup(group[0].unit).unit;
-    return { value: total(group, (i) => convertQuantity(i.quantity, i.unit, unit) ?? 0), unit };
+    return { value: Math.round(total(group, (i) => convertQuantity(i.quantity, i.unit, unit) ?? 0) * 1000) / 1000, unit };
   });
 }
 
@@ -526,9 +552,9 @@ export function buildProfitSummary(
       const amount = Number(r.amount);
       const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
       const customer = customers.get(r.customer_id);
+      const back = returnProfitBack(r, book, salesById, customer && customer.costedAmount > 0 ? customer.profit / customer.costedAmount : null);
       // A detailed return: the margin on exactly what came back (amount - its cost)
       if (r.return_material && r.return_quantity) {
-        const cost = returnCost(r, book, salesById);
         return {
           id: r.id,
           customerId: r.customer_id,
@@ -539,16 +565,10 @@ export function buildProfitSummary(
           unit: r.return_unit ?? null,
           rate: r.return_rate ?? null,
           amount,
-          profitReversed: cost === null ? null : round2(amount - cost),
+          profitReversed: back === null ? null : round2(back),
         };
       }
       // Without details: the linked sale's margin share, else the customer's this month
-      let ratio: number | null = null;
-      if (sale && Number(sale.rate) > 0) {
-        const c = saleUnitCost(sale, book);
-        if (c) ratio = (Number(sale.rate) - c.value) / Number(sale.rate);
-      }
-      if (ratio === null && customer && customer.costedAmount > 0) ratio = customer.profit / customer.costedAmount;
       return {
         id: r.id,
         customerId: r.customer_id,
@@ -559,7 +579,7 @@ export function buildProfitSummary(
         unit: sale ? sale.unit : null,
         rate: sale ? Number(sale.rate) : null,
         amount,
-        profitReversed: ratio === null ? null : round2(amount * ratio),
+        profitReversed: back === null ? null : round2(back),
       };
     });
 

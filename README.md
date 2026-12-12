@@ -117,7 +117,10 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   - **Stock counted**: opening stock + purchases (after vendor returns) − closing stock. Exact, including
     waste and labour in stock. Used when the month and the month before both have a stock count.
   - **Estimate**: quantity sold × each product's **cost price**, until the month is counted (always the case
-    for the month in progress). Products without a cost price are listed, and their cost is left out.
+    for the month in progress). Products with no cost at all are listed, and no profit is counted on them.
+    The Profit page, the customer-wise margin and the profit summary PDF use the same rules, so their
+    estimates agree: a return takes back the margin on exactly the goods returned (product and quantity),
+    else the linked sale's margin share, else the customer's margin share that month.
 - **Stock** (`/stock`): at the end of each month enter the raw material and finished goods in hand
   (item, quantity, unit, rate). That is the month's closing stock and the next month's opening stock. A new
   count copies the items and rates of the last one.

@@ -50,7 +50,8 @@ export const ReturnSchema = z
   .object({
     customer_id: z.string().min(1, 'Please select the party'),
     return_date: dateField,
-    amount: z.coerce.number().positive('The return amount must be greater than 0'),
+    // With quantity and rate the amount is worked out from them, so it may be left empty
+    amount: optionalNumber(z.coerce.number().positive('The return amount must be greater than 0')),
     sale_id: optionalText,
     reason: z.string().trim().min(2, 'Please enter the reason for the return').max(200, 'The reason is too long'),
     material: z.string().trim().max(80, 'The product name is too long').nullish().transform((v) => v || null),
@@ -63,7 +64,8 @@ export const ReturnSchema = z
   .transform((r) =>
     r.quantity !== null && r.rate !== null ? { ...r, amount: Math.round(r.quantity * r.rate * 100) / 100, unit: r.unit ?? 'kg' } : r
   )
-  .refine((r) => r.amount > 0, { message: 'The return amount must be greater than 0', path: ['amount'] });
+  .refine((r) => r.amount !== null && r.amount > 0, { message: 'The return amount must be greater than 0', path: ['amount'] })
+  .transform((r) => ({ ...r, amount: r.amount as number }));
 
 function optionalRate(message: string) {
   return z.preprocess(
