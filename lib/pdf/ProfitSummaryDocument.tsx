@@ -89,13 +89,14 @@ const SALE_COLS: Col[] = [
 ];
 
 const RETURN_COLS: Col[] = [
-  { label: 'Customer', flex: 1.3 },
-  { label: 'Product', flex: 1.4 },
-  { label: 'Return Date', flex: 1.1, right: true },
-  { label: 'Qty', flex: 0.9, right: true },
-  { label: 'Rate (Rs)', flex: 0.8, right: true },
-  { label: 'Amount (Rs)', flex: 1, right: true },
-  { label: 'Profit Reversed (Rs)', flex: 1.2, right: true },
+  { label: 'Customer', flex: 1.2 },
+  { label: 'Product', flex: 1.35 },
+  { label: 'Return Date', flex: 1.05, right: true },
+  { label: 'Qty', flex: 0.85, right: true },
+  { label: 'Rate (Rs)', flex: 0.75, right: true },
+  { label: 'Cost (Rs)', flex: 0.75, right: true },
+  { label: 'Amount (Rs)', flex: 0.95, right: true },
+  { label: 'Profit Reversed (Rs)', flex: 1.15, right: true },
 ];
 
 /** A cost not saved with the sale itself is marked: it was carried from another sale or a cost price */
@@ -150,10 +151,10 @@ export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: P
           width="100%"
           rows={
             m.returns.length
-              ? m.returns.map((r) => [r.customer, r.product ?? '-', formatDate(r.date), qty(r.quantity, r.unit), num(r.rate), num(r.amount), num(r.profitReversed)])
-              : [['-', '-', '-', '-', '-', '-', '-']]
+              ? m.returns.map((r) => [r.customer, r.product ?? '-', formatDate(r.date), qty(r.quantity, r.unit), num(r.rate), num(r.cost), num(r.amount), num(r.profitReversed)])
+              : [['-', '-', '-', '-', '-', '-', '-', '-']]
           }
-          totals={['Total', '', '', qtyTotal(m.returnQuantity), '', num(m.returns.reduce((t, r) => t + r.amount, 0)), num(m.returnsReversed)]}
+          totals={['Total', '', '', qtyTotal(m.returnQuantity), '', '', num(m.returns.reduce((t, r) => t + r.amount, 0)), num(m.returnsReversed)]}
         />
 
         <View wrap={false}>
@@ -177,7 +178,7 @@ export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: P
           {carried
             ? ' * Not saved with that sale: the cost of the same product on the nearest earlier date (from another sale), or its cost price.'
             : ''}{' '}
-          Margin = rate - cost per unit; profit = margin x quantity. Profit reversed is the margin on the goods returned.
+          Margin = rate - cost per unit; profit = margin x quantity. Profit reversed = amount - cost of the goods returned (the cost saved with the return, else as for a sale).
           {m.uncosted.count > 0
             ? ` ${m.uncosted.count} ${m.uncosted.count === 1 ? 'sale' : 'sales'} (Rs ${num(m.uncosted.amount)}) had no cost and ${
                 m.uncosted.count === 1 ? 'is' : 'are'

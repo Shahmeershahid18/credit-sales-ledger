@@ -150,6 +150,7 @@ export type Database = {
           return_quantity: number | null;
           return_unit: string | null;
           return_rate: number | null;
+          return_cost_rate: number | null;
         };
         Insert: {
           id?: string;
@@ -168,6 +169,7 @@ export type Database = {
           return_quantity?: number | null;
           return_unit?: string | null;
           return_rate?: number | null;
+          return_cost_rate?: number | null;
         };
         Update: {
           id?: string;
@@ -186,6 +188,7 @@ export type Database = {
           return_quantity?: number | null;
           return_unit?: string | null;
           return_rate?: number | null;
+          return_cost_rate?: number | null;
         };
         Relationships: [
           {

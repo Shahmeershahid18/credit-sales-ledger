@@ -22,7 +22,7 @@ import {
   topBalances,
   buildQuantityHistory,
 } from './store';
-import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
+import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -175,6 +175,7 @@ function toPayment(r: PaymentRow): Payment {
     return_quantity: r.return_quantity === null || r.return_quantity === undefined ? null : num(r.return_quantity),
     return_unit: r.return_unit ?? null,
     return_rate: r.return_rate === null || r.return_rate === undefined ? null : num(r.return_rate),
+    return_cost_rate: r.return_cost_rate === null || r.return_cost_rate === undefined ? null : num(r.return_cost_rate),
     created_at: r.created_at,
   };
 }
@@ -846,7 +847,7 @@ export async function getCustomerSaleOptions(customerId: string, kind: ContactKi
 type MaterialRow = Database['public']['Tables']['materials']['Row'];
 type MaterialInput = { name: string; unit: string; rate: number | null; purchase_rate: number | null };
 
-const LATEST_MIGRATION = 'supabase/migrations/20261212000000_return_details.sql';
+const LATEST_MIGRATION = 'supabase/migrations/20261213000000_return_cost.sql';
 
 /**
  * True when a PostgREST error means a table or column from a newer migration is missing
@@ -1525,6 +1526,7 @@ type ReturnInput = {
   quantity?: number | null;
   unit?: string | null;
   rate?: number | null;
+  cost_rate?: number | null; // customer returns: what one unit of the goods cost you
 };
 
 /** One return of a party, for its edit page */
@@ -1546,7 +1548,16 @@ function returnValues(kind: ContactKind, data: ReturnInput) {
     return_quantity: data.quantity ?? null,
     return_unit: data.quantity ? data.unit || null : null,
     return_rate: data.quantity ? data.rate ?? null : null,
+    // Customer returns only: what one unit of the goods cost you (never shown to the customer)
+    return_cost_rate: kind === 'customer' && data.quantity ? data.cost_rate ?? null : null,
   };
+}
+
+/** Before the return-cost migration there is no cost column: the cost is left out (the automatic cost applies) */
+function withoutReturnCost(values: ReturnType<typeof returnValues>) {
+  const rest: Partial<ReturnType<typeof returnValues>> = { ...values };
+  delete rest.return_cost_rate;
+  return rest as Omit<ReturnType<typeof returnValues>, 'return_cost_rate'>;
 }
 
 /**
@@ -1554,7 +1565,7 @@ function returnValues(kind: ContactKind, data: ReturnInput) {
  * reason instead, so nothing typed is lost ("Damaged (SI Tech Lam White 83 kg @ 900)")
  */
 function withoutReturnDetails(values: ReturnType<typeof returnValues>) {
-  const { return_material, return_quantity, return_unit, return_rate, ...rest } = values;
+  const { return_material, return_quantity, return_unit, return_rate, ...rest } = withoutReturnCost(values);
   const details = return_material
     ? `${return_material}${return_quantity ? ` ${return_quantity} ${return_unit ?? ''} @ ${return_rate ?? ''}` : ''}`.replace(/\s+/g, ' ').trim()
     : '';
@@ -1582,6 +1593,7 @@ export async function createReturn(kind: ContactKind, data: ReturnInput): Promis
   const insert = (v: Partial<typeof values>) =>
     ctx.db.from('payments').insert({ ...(v as typeof values), owner_id: ctx.ownerId }).select().single();
   let { data: row, error } = await insert(values);
+  if (error && isMissingSchema(error)) ({ data: row, error } = await insert(withoutReturnCost(values)));
   if (error && isMissingSchema(error)) ({ data: row, error } = await insert(withoutReturnDetails(values)));
   if (error || !row) {
     if (error?.code === '23503') throw new Error(/sale/.test(error.message) ? wrongEntry : `${terms.One} not found`);
@@ -1613,6 +1625,7 @@ export async function updateReturn(kind: ContactKind, id: string, data: ReturnIn
   const update = (v: Partial<typeof values>) =>
     ctx.db.from('payments').update(v).eq('id', id).eq('owner_id', ctx.ownerId).eq('kind', kind).eq('method', 'return').select().maybeSingle();
   let { data: row, error } = await update(values);
+  if (error && isMissingSchema(error)) ({ data: row, error } = await update(withoutReturnCost(values)));
   if (error && isMissingSchema(error)) ({ data: row, error } = await update(withoutReturnDetails(values)));
   if (error) {
     if (error.code === '23503') throw new Error(/sale/.test(error.message) ? wrongEntry : `${terms.One} not found`);
@@ -1878,6 +1891,73 @@ export async function getLatestProductCosts(): Promise<Record<string, ProductCos
     if (!latest[key] || p.date >= latest[key].date) latest[key] = { value: p.cost, unit: p.unit, date: p.date };
   }
   return latest;
+}
+
+export type ReturnCostSuggestion = { value: number; note: string };
+
+/**
+ * The cost of one unit of goods a customer returns, for the return form: the linked sale's
+ * cost when it is that product, else the product's cost on the return date (the customer's
+ * own cost price, the latest cost saved with a sale, the general cost price). The same rule
+ * the profit figures use for a return without a saved cost. Null when there is no cost.
+ */
+export async function getReturnCostSuggestion(input: {
+  customerId: string;
+  material: string;
+  unit: string;
+  date: string;
+  saleId?: string | null;
+}): Promise<ReturnCostSuggestion | null> {
+  const ctx = await getCtx();
+  let materials: ProfitInputs['materials'];
+  let customerCosts: ProfitInputs['customerCosts'];
+  let history: CostPoint[];
+  let sale: CreditSale | undefined;
+
+  if (!ctx) {
+    const d = getDemoData();
+    materials = d.materials;
+    customerCosts = d.customerPrices;
+    history = costPoints(d.sales);
+    sale = input.saleId ? d.sales.find((s) => s.id === input.saleId && s.customer_id === input.customerId && s.kind === 'customer') : undefined;
+  } else {
+    if (!UUID_RE.test(input.customerId)) return null;
+    const saleQuery =
+      input.saleId && UUID_RE.test(input.saleId)
+        ? ctx.db.from('credit_sales').select('*').eq('owner_id', ctx.ownerId).eq('id', input.saleId).eq('customer_id', input.customerId).eq('kind', 'customer').maybeSingle()
+        : Promise.resolve({ data: null, error: null });
+    const [m, prices, points, linked] = await Promise.all([getMaterials(), fetchCustomerPrices(ctx), fetchCostHistory(ctx), saleQuery]);
+    materials = m.materials;
+    customerCosts = prices;
+    history = points;
+    sale = linked.data ? toSale(linked.data) : undefined;
+  }
+
+  const book = costBook(materials, customerCosts, history);
+  const found = returnUnitCost(
+    {
+      customer_id: input.customerId,
+      payment_date: input.date,
+      sale_id: sale?.id ?? null,
+      return_material: input.material,
+      return_quantity: 1,
+      return_unit: input.unit || 'kg',
+    },
+    book,
+    new Map(sale ? [[sale.id, sale]] : [])
+  );
+  if (!found) return null;
+
+  const on = found.date ? formatDate(found.date) : '';
+  const note =
+    found.source === 'sale'
+      ? `Cost of the sale on ${on}`
+      : found.source === 'carried'
+      ? `Latest cost before the return date (${on})`
+      : found.source === 'later'
+      ? `No earlier cost: the next one saved (${on})`
+      : 'Cost price';
+  return { value: Math.round(found.value * 100) / 100, note };
 }
 
 /**

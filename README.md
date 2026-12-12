@@ -41,7 +41,8 @@ login, and anything you add is lost when the server restarts. A banner in the ap
    11. `supabase/migrations/20261124000000_sale_cost.sql` (the cost saved with each sale)
    12. `supabase/migrations/20261212000000_return_details.sql` (product, quantity and rate of returns; fills them
        in for existing returns written like "Quality issue( SI Tech Lam white 83Kg@900)")
-   13. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   13. `supabase/migrations/20261213000000_return_cost.sql` (the cost of the goods, saved with a customer return)
+   14. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -91,8 +92,12 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   their own lines in the ledger (with a **Returns** filter) and on statements, but are never counted as
   payments received or made. A return can name the **product, quantity, unit and rate** (amount = quantity ×
   rate; picking the sale fills them in): they show in the ledger, statements, the returns report and CSV, are
-  taken off the quantity reports, and profit reverses the margin on exactly those goods. Stored in
-  `payments.return_material`, `return_quantity`, `return_unit` and `return_rate`. **Returns** under Reports lists them date-wise or party-wise, by month or year,
+  taken off the quantity reports, and profit reverses the margin on exactly those goods. A customer return
+  also has a **cost price** (per unit, like a sale's): it is filled in from the linked sale's cost, else the
+  product's latest cost on the return date, and can be changed; the form shows the profit taken back
+  (amount − quantity × cost). Like a sale's cost, it never shows on the customer's ledger or statement.
+  Returns saved without a cost use that automatic cost. Stored in `payments.return_material`,
+  `return_quantity`, `return_unit`, `return_rate` and `return_cost_rate`. **Returns** under Reports lists them date-wise or party-wise, by month or year,
   with CSV export. In the database a return is a `payments` row with `method = 'return'` and the reason in
   `notes`; `customer_summary.returned` totals them, and `payment_received` leaves them out.
 - **Quantity history.** The Report page's **Quantity by customer** (or vendor) table shows, for one material

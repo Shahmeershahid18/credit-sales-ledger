@@ -58,11 +58,15 @@ export const ReturnSchema = z
     quantity: optionalNumber(z.coerce.number().positive('The quantity must be greater than 0')),
     unit: z.string().trim().max(20).nullish().transform((v) => v || null),
     rate: optionalNumber(z.coerce.number().min(0, 'The rate cannot be negative')),
+    // Customer returns: what one unit of the goods cost you, kept only with a quantity
+    cost_rate: optionalNumber(z.coerce.number().min(0, 'The cost price cannot be negative')),
   })
   .refine((r) => (r.quantity === null) === (r.rate === null), { message: 'Enter both the quantity and the rate, or neither', path: ['quantity'] })
   .refine((r) => r.quantity === null || r.material, { message: 'Please enter the product returned', path: ['material'] })
   .transform((r) =>
-    r.quantity !== null && r.rate !== null ? { ...r, amount: Math.round(r.quantity * r.rate * 100) / 100, unit: r.unit ?? 'kg' } : r
+    r.quantity !== null && r.rate !== null
+      ? { ...r, amount: Math.round(r.quantity * r.rate * 100) / 100, unit: r.unit ?? 'kg' }
+      : { ...r, cost_rate: null }
   )
   .refine((r) => r.amount !== null && r.amount > 0, { message: 'The return amount must be greater than 0', path: ['amount'] })
   .transform((r) => ({ ...r, amount: r.amount as number }));

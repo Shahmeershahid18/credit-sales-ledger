@@ -54,6 +54,7 @@ export type Payment = {
   return_quantity?: number | null;
   return_unit?: string | null;
   return_rate?: number | null;
+  return_cost_rate?: number | null; // customer returns: what one unit of the goods cost you (never shown to the customer)
   created_at: string;
 };
 
@@ -226,6 +227,7 @@ export type ProfitSummaryReturn = {
   quantity: number | null; // amount ÷ that sale's rate, when linked
   unit: string | null;
   rate: number | null; // per unit, when known
+  cost: number | null; // what one unit of the returned goods cost, when known
   amount: number;
   profitReversed: number | null; // the margin on the returned goods; null when no cost is known
 };

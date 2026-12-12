@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatDate, formatRs, getTodayDateStr } from '@/lib/format';
 import { getCustomerSalesAction } from '@/app/actions/payments';
-import { addReturnAction, updateReturnAction } from '@/app/actions/returns';
+import { addReturnAction, getReturnCostAction, updateReturnAction } from '@/app/actions/returns';
 import { Payment, SaleOption } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { Field, FormError, inputClass } from './ui';
@@ -54,6 +54,13 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
   const [unit, setUnit] = useState(entry?.return_unit ?? 'kg');
   const [rate, setRate] = useState(entry?.return_rate !== null && entry?.return_rate !== undefined ? String(entry.return_rate) : '');
   const [rateNote, setRateNote] = useState<string | null>(null);
+  // Customer returns: what one unit of the goods cost you. Filled in (the linked sale's cost, else
+  // the product's cost on the return date) until it is typed; the profit taken back is amount - cost.
+  const hasSavedCost = entry?.return_cost_rate !== null && entry?.return_cost_rate !== undefined;
+  const [cost, setCost] = useState(hasSavedCost ? String(entry!.return_cost_rate) : '');
+  const [costSource, setCostSource] = useState<'auto' | 'typed'>(hasSavedCost ? 'typed' : 'auto');
+  const [costNote, setCostNote] = useState<string | null>(hasSavedCost ? 'Saved with this return' : null);
+  const costRequest = useRef(0);
   const [billsByParty, setBillsByParty] = useState<Record<string, SaleOption[]>>(
     initialCustomerId && initialSales ? { [initialCustomerId]: initialSales } : {}
   );
@@ -67,6 +74,25 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
   const parsedAmount = detailed ? computed : Number(amount) || 0;
   const selected = customers.find((c) => c.id === customerId);
   const bills = customerId ? billsByParty[customerId] : undefined;
+  const withCost = kind === 'customer';
+  const parsedCost = cost.trim() === '' ? null : Number(cost);
+  const profitBack = detailed && parsedCost !== null && Number.isFinite(parsedCost) ? Math.round((computed - parsedQty * parsedCost) * 100) / 100 : null;
+
+  // Fill the cost in from the product, unit, date and linked sale, unless it was typed
+  useEffect(() => {
+    if (!withCost || costSource === 'typed') return;
+    const request = ++costRequest.current;
+    const timer = setTimeout(async () => {
+      const result = product.trim() && customerId
+        ? await getReturnCostAction({ customerId, material: product, unit, date: returnDate, saleId: saleId || null })
+        : { success: true as const, cost: null };
+      if (request !== costRequest.current) return;
+      const found = result.success ? result.cost : null;
+      setCost(found ? String(found.value) : '');
+      setCostNote(found ? found.note : product.trim() ? 'No cost saved for this product yet' : null);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [withCost, costSource, customerId, product, unit, returnDate, saleId]);
 
   /** Fills the unit and rate from a sale of the product (the linked one, else the latest) */
   const fillFromSale = (sale: SaleOption | undefined) => {
@@ -117,6 +143,7 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
     if (!customerId) return setErrorMsg(`Please select a ${terms.one}.`);
     if (detailed && (parsedQty <= 0 || rate.trim() === '' || parsedRate < 0)) return setErrorMsg('Enter both the quantity and the rate (or clear both).');
     if (detailed && !product.trim()) return setErrorMsg('Please enter the product returned.');
+    if (withCost && parsedCost !== null && (!Number.isFinite(parsedCost) || parsedCost < 0)) return setErrorMsg('The cost price cannot be negative.');
     if (parsedAmount <= 0) return setErrorMsg('The return amount must be greater than 0.');
     if (reason.trim().length < 2) return setErrorMsg('Please enter the reason for the return.');
 
@@ -133,6 +160,7 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
       formData.append('quantity', String(parsedQty));
       formData.append('unit', unit.trim() || 'kg');
       formData.append('rate', String(parsedRate));
+      if (withCost && parsedCost !== null) formData.append('cost_rate', String(parsedCost));
     }
 
     const result = entry ? await updateReturnAction(entry.id, formData) : await addReturnAction(formData);
@@ -265,6 +293,31 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
           />
           {rateNote && <p className="text-xs text-zinc-500">{rateNote}</p>}
         </Field>
+        {withCost && (
+          <Field label="Cost price (Rs.)" htmlFor="return_cost" hint={unit ? `per ${unit}` : undefined} className="col-span-2 sm:col-span-2">
+            <input
+              id="return_cost"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              placeholder="0"
+              value={cost}
+              onChange={(e) => {
+                setCost(e.target.value);
+                setCostSource(e.target.value.trim() === '' ? 'auto' : 'typed');
+                setCostNote(null);
+              }}
+              className={inputClass}
+            />
+            {costNote && <p className="text-xs text-zinc-500">{costNote}</p>}
+            {profitBack !== null && (
+              <p className="text-xs text-zinc-500">
+                Profit taken back: <span className="font-medium text-zinc-900 tabular-nums">{formatRs(profitBack)}</span> (not shown to the customer)
+              </p>
+            )}
+          </Field>
+        )}
       </div>
 
       <Field
