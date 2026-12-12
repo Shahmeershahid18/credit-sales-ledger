@@ -228,6 +228,7 @@ export type ProfitSummaryReturn = {
   unit: string | null;
   rate: number | null; // per unit, when known
   cost: number | null; // what one unit of the returned goods cost, when known
+  costSaved: boolean; // the cost was saved with the return itself (else taken from a sale or a cost price)
   amount: number;
   profitReversed: number | null; // the margin on the returned goods; null when no cost is known
 };

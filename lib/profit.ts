@@ -585,6 +585,7 @@ export function buildProfitSummary(
           unit: r.return_unit ?? null,
           rate: r.return_rate ?? null,
           cost: unitCost ? round2(unitCost.value) : null,
+          costSaved: unitCost?.source === 'return',
           amount,
           profitReversed: back === null ? null : round2(back),
         };
@@ -601,6 +602,7 @@ export function buildProfitSummary(
         unit: sale ? sale.unit : null,
         rate: sale ? Number(sale.rate) : null,
         cost: saleCostValue === null ? null : round2(saleCostValue),
+        costSaved: false,
         amount,
         profitReversed: back === null ? null : round2(back),
       };
