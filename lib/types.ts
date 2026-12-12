@@ -49,6 +49,11 @@ export type Payment = {
   settlement_id?: string | null; // the two halves of one adjustment share it
   notes?: string | null;
   is_opening?: boolean; // an opening balance in the party's favour (an advance), not money of that day
+  // Returns: what was returned (amount = quantity × rate when they are given)
+  return_material?: string | null;
+  return_quantity?: number | null;
+  return_unit?: string | null;
+  return_rate?: number | null;
   created_at: string;
 };
 
@@ -193,7 +198,8 @@ export type ProfitSummaryLine = {
   quantity: number;
   unit: string;
   rate: number; // per unit
-  cost: number | null; // per unit: saved with the sale, else the cost price; null when unknown
+  cost: number | null; // per unit: saved with the sale, else found by date (see costSource); null when unknown
+  costSource: 'saved' | 'price' | 'carried' | 'later' | null; // saved with the sale, a cost price, or carried from another sale
   margin: number | null; // per unit
   profit: number | null; // margin × quantity
   amount: number; // quantity × rate
@@ -219,6 +225,7 @@ export type ProfitSummaryReturn = {
   date: string;
   quantity: number | null; // amount ÷ that sale's rate, when linked
   unit: string | null;
+  rate: number | null; // per unit, when known
   amount: number;
   profitReversed: number | null; // the margin on the returned goods; null when no cost is known
 };
@@ -400,6 +407,10 @@ export type ReturnEntry = {
   amount: number;
   reason: string;
   against: string | null; // "Material · date" of the bill it was recorded against
+  product: string | null;
+  quantity: number | null;
+  unit: string | null;
+  rate: number | null;
 };
 
 /** Quantity of one material (in one unit) moved per month, in total and per party */

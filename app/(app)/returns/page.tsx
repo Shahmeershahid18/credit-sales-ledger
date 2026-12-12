@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getReturns } from '@/lib/queries';
 import { SIDES } from '@/lib/contacts';
-import { formatDate, formatMonth, formatRs, nextMonthStart } from '@/lib/format';
+import { formatDate, formatMonth, formatQuantity, formatRs, nextMonthStart } from '@/lib/format';
 import { parseReportParams, type ReportSearchParams } from '@/lib/report-params';
 import { MonthPicker } from '@/components/MonthPicker';
 import { YearPicker } from '@/components/YearPicker';
@@ -87,8 +87,8 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
             ) : (
               <CsvExportButton
                 filename={`${fileTag}-by-date`}
-                headers={['Date', terms.One, `Returned from ${terms.entry}`, 'Reason', 'Amount']}
-                rows={returns.map((r) => [r.date, r.partyName, r.against ?? '', r.reason, r.amount])}
+                headers={['Date', terms.One, 'Product', 'Quantity', 'Unit', 'Rate', `Returned from ${terms.entry}`, 'Reason', 'Amount']}
+                rows={returns.map((r) => [r.date, r.partyName, r.product ?? '', r.quantity ?? '', r.unit ?? '', r.rate ?? '', r.against ?? '', r.reason, r.amount])}
                 disabled={returns.length === 0}
               />
             )}
@@ -220,6 +220,12 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
                         {formatDate(r.date)}
                         {r.against && ` · from ${r.against}`}
                       </p>
+                      {r.product && (
+                        <p className="text-xs text-zinc-700">
+                          {r.product}
+                          {r.quantity !== null && ` · ${formatQuantity(r.quantity)} ${r.unit ?? ''} × ${formatRs(r.rate)}`}
+                        </p>
+                      )}
                     </div>
                     <span className="font-semibold text-zinc-900 tabular-nums whitespace-nowrap">{formatRs(r.amount)}</span>
                   </div>
@@ -237,7 +243,8 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-left text-xs font-medium text-zinc-500">
                     <th className="py-2.5 px-4">Date</th>
                     <th className="py-2.5 px-4">{terms.One}</th>
-                    <th className="py-2.5 px-4">Returned from</th>
+                    <th className="py-2.5 px-4">Product</th>
+                    <th className="py-2.5 px-4 text-right">Qty × rate</th>
                     <th className="py-2.5 px-4">Reason</th>
                     <th className="py-2.5 px-4 text-right">Amount</th>
                   </tr>
@@ -251,7 +258,13 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
                           {r.partyName}
                         </Link>
                       </td>
-                      <td className="py-3 px-4 text-zinc-700">{r.against ?? <span className="text-zinc-300">—</span>}</td>
+                      <td className="py-3 px-4 text-zinc-700">
+                        {r.product ?? <span className="text-zinc-300">—</span>}
+                        {r.against && <span className="block text-xs text-zinc-500">from {r.against}</span>}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums text-zinc-700">
+                        {r.quantity !== null ? `${formatQuantity(r.quantity)} ${r.unit ?? ''} × ${formatRs(r.rate)}` : <span className="text-zinc-300">—</span>}
+                      </td>
                       <td className="py-3 px-4 text-zinc-700 max-w-[280px] truncate" title={r.reason}>
                         {r.reason}
                       </td>
@@ -261,7 +274,7 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
                 </tbody>
                 <tfoot>
                   <tr className="bg-zinc-50 border-t border-zinc-200 font-semibold text-zinc-900">
-                    <td className="py-3 px-4" colSpan={4}>
+                    <td className="py-3 px-4" colSpan={5}>
                       Total
                     </td>
                     <td className="py-3 px-4 text-right tabular-nums">{formatRs(total)}</td>

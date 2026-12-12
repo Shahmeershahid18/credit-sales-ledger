@@ -146,6 +146,10 @@ export type Database = {
           notes: string | null;
           is_opening: boolean;
           created_at: string;
+          return_material: string | null;
+          return_quantity: number | null;
+          return_unit: string | null;
+          return_rate: number | null;
         };
         Insert: {
           id?: string;
@@ -160,6 +164,10 @@ export type Database = {
           notes?: string | null;
           is_opening?: boolean;
           created_at?: string;
+          return_material?: string | null;
+          return_quantity?: number | null;
+          return_unit?: string | null;
+          return_rate?: number | null;
         };
         Update: {
           id?: string;
@@ -174,6 +182,10 @@ export type Database = {
           notes?: string | null;
           is_opening?: boolean;
           created_at?: string;
+          return_material?: string | null;
+          return_quantity?: number | null;
+          return_unit?: string | null;
+          return_rate?: number | null;
         };
         Relationships: [
           {

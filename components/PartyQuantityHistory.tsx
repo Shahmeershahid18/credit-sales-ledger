@@ -20,13 +20,17 @@ const SHOWN_MONTHS = 12;
 /** Months (newest first) by materials, with the quantity moved, for one side of the party */
 function tabulate(rows: PartyLedgerRow[], side: Side) {
   const columns = new Map<string, Column>();
+  let returned = false;
   const months = new Map<string, MonthRow>();
   for (const r of rows) {
-    if (r.type !== side || !r.material || !(Number(r.quantity) > 0)) continue;
+    // Sales (or purchases) add; returns entered with product and quantity take off
+    const isReturn = r.type === 'return' && (side === 'sale' ? r.credit > 0 : r.debit > 0);
+    if ((r.type !== side && !isReturn) || !r.material || !(Number(r.quantity) > 0)) continue;
+    if (isReturn) returned = true;
     const key = quantityKey(r.material, r.unit);
-    const qty = Number(r.quantity);
+    const qty = isReturn ? -Number(r.quantity) : Number(r.quantity);
     const col = columns.get(key) ?? { key, name: r.material.trim(), unit: (r.unit ?? '').trim() || 'units', entries: 0, total: 0 };
-    col.entries += 1;
+    if (!isReturn) col.entries += 1;
     col.total += qty;
     columns.set(key, col);
     const month = r.date.slice(0, 7);
@@ -47,6 +51,7 @@ function tabulate(rows: PartyLedgerRow[], side: Side) {
   }
 
   return {
+    returned,
     columns: sorted,
     totals: [...groups.values()].filter((t) => t.members.length > 1),
     months: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
@@ -72,7 +77,7 @@ export function PartyQuantityHistory({ rows, roles }: PartyQuantityHistoryProps)
   if (sides.length === 0) return null;
 
   const side = sides.includes(chosen) ? chosen : sides[0];
-  const { columns, totals, months } = side === 'sale' ? sales : purchases;
+  const { columns, totals, months, returned } = side === 'sale' ? sales : purchases;
   const visible = showAll ? months : months.slice(0, SHOWN_MONTHS);
 
   return (
@@ -83,6 +88,7 @@ export function PartyQuantityHistory({ rows, roles }: PartyQuantityHistoryProps)
           <p className="text-xs text-zinc-500 mt-0.5">
             {side === 'sale' ? 'Sold to them' : 'Bought from them'} each month, each material in its own unit
             {totals.length > 0 && ', with the combined total (kg added as tons)'}
+            {returned && '. Returned goods are taken off'}
           </p>
         </div>
         {sides.length > 1 && (
@@ -118,7 +124,7 @@ export function PartyQuantityHistory({ rows, roles }: PartyQuantityHistoryProps)
                     </span>
                   ))}
                 {totals
-                  .filter((t) => monthTotal(m, t) > 0)
+                  .filter((t) => monthTotal(m, t) !== 0)
                   .map((t) => (
                     <span key={t.key} className="px-2 py-0.5 rounded-md bg-emerald-50 text-xs font-medium text-emerald-800">
                       Total: <span className="tabular-nums">{formatQuantity(monthTotal(m, t))}</span> {t.unit}
@@ -156,8 +162,8 @@ export function PartyQuantityHistory({ rows, roles }: PartyQuantityHistoryProps)
                   {columns.map((c) => {
                     const q = m.qty.get(c.key) ?? 0;
                     return (
-                      <td key={c.key} className={`py-2.5 px-4 text-right tabular-nums ${q > 0 ? 'text-zinc-900' : 'text-zinc-300'}`}>
-                        {q > 0 ? formatQuantity(q) : '—'}
+                      <td key={c.key} className={`py-2.5 px-4 text-right tabular-nums ${q !== 0 ? (q < 0 ? 'text-rose-700' : 'text-zinc-900') : 'text-zinc-300'}`}>
+                        {q !== 0 ? formatQuantity(q) : '—'}
                       </td>
                     );
                   })}
@@ -166,9 +172,9 @@ export function PartyQuantityHistory({ rows, roles }: PartyQuantityHistoryProps)
                     return (
                       <td
                         key={t.key}
-                        className={`py-2.5 px-4 text-right tabular-nums font-semibold bg-emerald-50/40 ${q > 0 ? 'text-zinc-900' : 'text-zinc-300'}`}
+                        className={`py-2.5 px-4 text-right tabular-nums font-semibold bg-emerald-50/40 ${q !== 0 ? (q < 0 ? 'text-rose-700' : 'text-zinc-900') : 'text-zinc-300'}`}
                       >
-                        {q > 0 ? formatQuantity(q) : '—'}
+                        {q !== 0 ? formatQuantity(q) : '—'}
                       </td>
                     );
                   })}

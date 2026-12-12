@@ -89,13 +89,17 @@ const SALE_COLS: Col[] = [
 ];
 
 const RETURN_COLS: Col[] = [
-  { label: 'Customer', flex: 1.4 },
-  { label: 'Product', flex: 1.3 },
+  { label: 'Customer', flex: 1.3 },
+  { label: 'Product', flex: 1.4 },
   { label: 'Return Date', flex: 1.1, right: true },
-  { label: 'Amount (Rs)', flex: 1, right: true },
   { label: 'Qty', flex: 0.9, right: true },
-  { label: 'Profit Reversed (Rs)', flex: 1.3, right: true },
+  { label: 'Rate (Rs)', flex: 0.8, right: true },
+  { label: 'Amount (Rs)', flex: 1, right: true },
+  { label: 'Profit Reversed (Rs)', flex: 1.2, right: true },
 ];
+
+/** A cost not saved with the sale itself is marked: it was carried from another sale or a cost price */
+const costCell = (cost: number | null, source: string | null) => (cost === null ? '-' : `${num(cost)}${source && source !== 'saved' ? '*' : ''}`);
 
 const SUMMARY_COLS: Col[] = [
   { label: 'Particulars', flex: 2.4 },
@@ -106,6 +110,7 @@ const SUMMARY_COLS: Col[] = [
 export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: ProfitSummaryPdfData) {
   const monthName = formatMonth(m.month);
   const loss = m.netProfit < 0;
+  const carried = m.customers.some((c) => c.lines.some((l) => l.cost !== null && l.costSource !== 'saved'));
 
   return (
     <Document title={`Month Wise Profit Summary - ${monthName}`} author={ledgerName} creator="Credit Ledger">
@@ -128,7 +133,7 @@ export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: P
                 formatDate(l.date),
                 qty(l.quantity, l.unit),
                 num(l.rate),
-                num(l.cost),
+                costCell(l.cost, l.costSource),
                 num(l.margin),
                 num(l.profit),
               ])}
@@ -142,20 +147,13 @@ export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: P
         </Text>
         <Grid
           cols={RETURN_COLS}
-          width="92%"
+          width="100%"
           rows={
             m.returns.length
-              ? m.returns.map((r) => [r.customer, r.product ?? '-', formatDate(r.date), num(r.amount), qty(r.quantity, r.unit), num(r.profitReversed)])
-              : [['-', '-', '-', '-', '-', '-']]
+              ? m.returns.map((r) => [r.customer, r.product ?? '-', formatDate(r.date), qty(r.quantity, r.unit), num(r.rate), num(r.amount), num(r.profitReversed)])
+              : [['-', '-', '-', '-', '-', '-', '-']]
           }
-          totals={[
-            'Total',
-            '',
-            '',
-            num(m.returns.reduce((t, r) => t + r.amount, 0)),
-            qtyTotal(m.returnQuantity),
-            num(m.returnsReversed),
-          ]}
+          totals={['Total', '', '', qtyTotal(m.returnQuantity), '', num(m.returns.reduce((t, r) => t + r.amount, 0)), num(m.returnsReversed)]}
         />
 
         <View wrap={false}>
@@ -175,8 +173,11 @@ export function ProfitSummaryDocument({ ledgerName, summary: m, generatedOn }: P
         </View>
 
         <Text style={s.note}>
-          Cost is the cost saved with each sale (or, for older sales, the cost price). Margin = rate - cost per unit; profit = margin x
-          quantity. Profit reversed is the margin on the goods returned.
+          Cost is the cost saved with each sale.
+          {carried
+            ? ' * Not saved with that sale: the cost of the same product on the nearest earlier date (from another sale), or its cost price.'
+            : ''}{' '}
+          Margin = rate - cost per unit; profit = margin x quantity. Profit reversed is the margin on the goods returned.
           {m.uncosted.count > 0
             ? ` ${m.uncosted.count} ${m.uncosted.count === 1 ? 'sale' : 'sales'} (Rs ${num(m.uncosted.amount)}) had no cost and ${
                 m.uncosted.count === 1 ? 'is' : 'are'

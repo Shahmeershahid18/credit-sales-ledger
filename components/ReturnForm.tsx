@@ -19,9 +19,12 @@ interface ReturnFormProps {
   initialSales?: SaleOption[]; // bills of the preselected (or edited) party
   cancelHref: string;
   entry?: Payment; // editing this return
+  products?: string[]; // saved product names, offered as suggestions
 }
 
 const REASONS = ['Damaged', 'Wrong item', 'Excess quantity', 'Quality issue', 'Rate difference'];
+const UNITS = ['kg', 'ton', 'bag', 'pcs', 'truck', 'litre', 'can', 'ft', 'sqft'];
+const rateOf = (s: SaleOption) => (s.quantity > 0 ? Math.round((s.amount / s.quantity) * 100) / 100 : 0);
 
 function billOption(s: SaleOption): SelectOption {
   const qty = s.quantity ? ` · ${s.quantity} ${s.unit}` : '';
@@ -33,7 +36,7 @@ function billOption(s: SaleOption): SelectOption {
   };
 }
 
-export function ReturnForm({ kind, customers, preselectedCustomerId, initialSales, cancelHref, entry }: ReturnFormProps) {
+export function ReturnForm({ kind, customers, preselectedCustomerId, initialSales, cancelHref, entry, products = [] }: ReturnFormProps) {
   const router = useRouter();
   const terms = SIDES[kind];
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -45,15 +48,53 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
   const [amount, setAmount] = useState(entry ? String(entry.amount) : '');
   const [reason, setReason] = useState(entry?.notes ?? '');
   const [saleId, setSaleId] = useState(entry?.sale_id ?? '');
+  // What was returned: with a quantity and rate the amount is quantity x rate
+  const [product, setProduct] = useState(entry?.return_material ?? '');
+  const [quantity, setQuantity] = useState(entry?.return_quantity ? String(entry.return_quantity) : '');
+  const [unit, setUnit] = useState(entry?.return_unit ?? 'kg');
+  const [rate, setRate] = useState(entry?.return_rate !== null && entry?.return_rate !== undefined ? String(entry.return_rate) : '');
+  const [rateNote, setRateNote] = useState<string | null>(null);
   const [billsByParty, setBillsByParty] = useState<Record<string, SaleOption[]>>(
     initialCustomerId && initialSales ? { [initialCustomerId]: initialSales } : {}
   );
   const [loadingBills, setLoadingBills] = useState(false);
   const latestRequest = useRef('');
 
-  const parsedAmount = Number(amount) || 0;
+  const parsedQty = Number(quantity) || 0;
+  const parsedRate = Number(rate) || 0;
+  const detailed = quantity.trim() !== '' || rate.trim() !== '';
+  const computed = Math.round(parsedQty * parsedRate * 100) / 100;
+  const parsedAmount = detailed ? computed : Number(amount) || 0;
   const selected = customers.find((c) => c.id === customerId);
   const bills = customerId ? billsByParty[customerId] : undefined;
+
+  /** Fills the unit and rate from a sale of the product (the linked one, else the latest) */
+  const fillFromSale = (sale: SaleOption | undefined) => {
+    if (!sale) return;
+    setUnit(sale.unit || 'kg');
+    const r = rateOf(sale);
+    if (r > 0) {
+      setRate(String(r));
+      setRateNote(`Rate of the ${terms.entry} on ${formatDate(sale.sale_date)}`);
+    }
+  };
+
+  const handleSaleChange = (id: string) => {
+    setSaleId(id);
+    const sale = bills?.find((b) => b.id === id);
+    if (!sale) return;
+    setProduct(sale.material);
+    fillFromSale(sale);
+  };
+
+  const handleProductChange = (value: string) => {
+    setProduct(value);
+    if (rate.trim() && !rateNote) return; // a typed rate stays
+    const latest = [...(bills ?? [])]
+      .filter((b) => b.material.trim().toLowerCase() === value.trim().toLowerCase())
+      .sort((a, b) => b.sale_date.localeCompare(a.sale_date))[0];
+    fillFromSale(latest);
+  };
 
   const handlePartyChange = async (id: string) => {
     setCustomerId(id);
@@ -74,6 +115,8 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
     e.preventDefault();
     setErrorMsg(null);
     if (!customerId) return setErrorMsg(`Please select a ${terms.one}.`);
+    if (detailed && (parsedQty <= 0 || rate.trim() === '' || parsedRate < 0)) return setErrorMsg('Enter both the quantity and the rate (or clear both).');
+    if (detailed && !product.trim()) return setErrorMsg('Please enter the product returned.');
     if (parsedAmount <= 0) return setErrorMsg('The return amount must be greater than 0.');
     if (reason.trim().length < 2) return setErrorMsg('Please enter the reason for the return.');
 
@@ -85,6 +128,12 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
     formData.append('amount', String(parsedAmount));
     formData.append('reason', reason.trim());
     if (saleId) formData.append('sale_id', saleId);
+    if (product.trim()) formData.append('material', product.trim());
+    if (detailed) {
+      formData.append('quantity', String(parsedQty));
+      formData.append('unit', unit.trim() || 'kg');
+      formData.append('rate', String(parsedRate));
+    }
 
     const result = entry ? await updateReturnAction(entry.id, formData) : await addReturnAction(formData);
     if (result.success) {
@@ -139,7 +188,7 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
           <Select
             id="sale"
             value={saleId}
-            onChange={setSaleId}
+            onChange={handleSaleChange}
             disabled={loadingBills || !bills?.length}
             searchPlaceholder="Search material or date…"
             options={[
@@ -150,22 +199,100 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
         </Field>
       )}
 
-      <Field label="Amount returned" htmlFor="amount" hint="Value of the goods returned">
-        <div className="relative sm:max-w-xs">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-zinc-500">Rs.</span>
+      <datalist id="return-products">
+        {[...new Set([...(bills ?? []).map((b) => b.material), ...products])].map((p) => (
+          <option key={p} value={p} />
+        ))}
+      </datalist>
+      <datalist id="return-units">
+        {UNITS.map((u) => (
+          <option key={u} value={u} />
+        ))}
+      </datalist>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <Field label="Product returned" htmlFor="material" className="col-span-2 sm:col-span-4">
           <input
-            id="amount"
+            id="material"
+            type="text"
+            list="return-products"
+            autoComplete="off"
+            maxLength={80}
+            placeholder="e.g. SI Tech Lam White"
+            value={product}
+            onChange={(e) => handleProductChange(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Quantity" htmlFor="quantity">
+          <input
+            id="quantity"
             type="number"
             inputMode="decimal"
             step="any"
             min="0"
             placeholder="0"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className={`${inputClass} pl-10 font-medium`}
-            required
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            className={inputClass}
           />
-        </div>
+        </Field>
+        <Field label="Unit" htmlFor="unit">
+          <input
+            id="unit"
+            type="text"
+            list="return-units"
+            maxLength={20}
+            value={unit}
+            onChange={(e) => setUnit(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Rate (Rs.)" htmlFor="rate" hint={unit ? `per ${unit}` : undefined} className="col-span-2 sm:col-span-2">
+          <input
+            id="rate"
+            type="number"
+            inputMode="decimal"
+            step="any"
+            min="0"
+            placeholder="0"
+            value={rate}
+            onChange={(e) => {
+              setRate(e.target.value);
+              setRateNote(null);
+            }}
+            className={inputClass}
+          />
+          {rateNote && <p className="text-xs text-zinc-500">{rateNote}</p>}
+        </Field>
+      </div>
+
+      <Field
+        label="Amount returned"
+        htmlFor="amount"
+        hint={detailed ? `${quantity || 0} ${unit} × Rs. ${rate || 0}` : 'Or enter only the value of the goods returned'}
+      >
+        {detailed ? (
+          <div className="h-10 px-3 rounded-lg bg-zinc-50 border border-zinc-200 text-sm font-semibold text-zinc-900 flex items-center tabular-nums sm:max-w-xs">
+            {formatRs(computed)}
+          </div>
+        ) : (
+          <div className="relative sm:max-w-xs">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-zinc-500">Rs.</span>
+            <input
+              id="amount"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              placeholder="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className={`${inputClass} pl-10 font-medium`}
+              required
+            />
+          </div>
+        )}
       </Field>
 
       <Field label="Reason" htmlFor="reason">

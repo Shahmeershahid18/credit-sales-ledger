@@ -8,6 +8,7 @@ import {
   getLedger,
   getMaterials,
   getCustomerPriceList,
+  getLatestProductCosts,
   getOpeningBalance,
   getParties,
   getPartyLedger,
@@ -83,7 +84,12 @@ export async function NewEntryView({ kind, id }: { kind: ContactKind; id?: strin
   const terms = SIDES[kind];
 
   if (id) {
-    const [contact, { materials, available }, rates] = await Promise.all([getCustomerById(id, kind), getMaterials(), ratesFor(kind, id)]);
+    const [contact, { materials, available }, rates, productCosts] = await Promise.all([
+      getCustomerById(id, kind),
+      getMaterials(),
+      ratesFor(kind, id),
+      costsFor(kind),
+    ]);
     if (!contact) notFound();
     const href = `${terms.base}/${id}`;
     return (
@@ -96,17 +102,35 @@ export async function NewEntryView({ kind, id }: { kind: ContactKind; id?: strin
           preselectedCustomerId={id}
           cancelHref={href}
           customerRates={rates}
+          productCosts={productCosts}
         />
       </FormPage>
     );
   }
 
-  const [parties, { materials, available }] = await Promise.all([getParties(), getMaterials()]);
+  const [parties, { materials, available }, productCosts] = await Promise.all([getParties(), getMaterials(), costsFor(kind)]);
   return (
     <FormPage title={terms.newEntryTitle} backHref="/dashboard">
-      <SaleForm kind={kind} customers={partyOptions(kind, parties)} materials={materials} materialsAvailable={available} cancelHref="/dashboard" />
+      <SaleForm
+        kind={kind}
+        customers={partyOptions(kind, parties)}
+        materials={materials}
+        materialsAvailable={available}
+        cancelHref="/dashboard"
+        productCosts={productCosts}
+      />
     </FormPage>
   );
+}
+
+/** The latest saved cost of each product, for the sale form (purchases have no cost) */
+async function costsFor(kind: ContactKind) {
+  return kind === 'customer' ? getLatestProductCosts() : undefined;
+}
+
+/** Saved product names, suggested on the return form */
+async function productNames() {
+  return (await getMaterials()).materials.map((m) => m.name);
 }
 
 /** A customer's own and last rates, for the sale form (purchases use the general rates) */
@@ -131,11 +155,12 @@ export async function EditEntryView({ kind, id, entryId }: { kind: ContactKind; 
   // The opening balance is changed on the party form
   if (entry.is_opening) redirect(`${terms.base}/${id}/edit#opening`);
 
-  const [parties, { materials, available }, ledger, rates] = await Promise.all([
+  const [parties, { materials, available }, ledger, rates, productCosts] = await Promise.all([
     getParties(),
     getMaterials(),
     getPartyLedger(id),
     ratesFor(kind, id),
+    costsFor(kind),
   ]);
   const href = `${terms.base}/${id}`;
   const linked = ledger.rows.find((r) => r.id === entryId)?.linked ?? 0;
@@ -150,6 +175,7 @@ export async function EditEntryView({ kind, id, entryId }: { kind: ContactKind; 
         entry={entry}
         linkedPayments={linked}
         customerRates={rates}
+        productCosts={productCosts}
       />
     </FormPage>
   );
@@ -221,11 +247,12 @@ export async function NewReturnView({ kind, id, backHref = '/returns' }: { kind:
   if (id) {
     const contact = await getCustomerById(id, kind);
     if (!contact) notFound();
-    const [ledger, bills] = await Promise.all([getLedger(id, kind), getCustomerSaleOptions(id, kind)]);
+    const [ledger, bills, products] = await Promise.all([getLedger(id, kind), getCustomerSaleOptions(id, kind), productNames()]);
     const href = `${terms.base}/${id}`;
     return (
       <FormPage title={RETURN_TITLES[kind]} description={contact.name} backHref={href}>
         <ReturnForm
+          products={products}
           kind={kind}
           customers={[{ id: contact.id, name: contact.name, outstanding: ledger.outstanding, overdue: ledger.overdue }]}
           preselectedCustomerId={id}
@@ -236,10 +263,11 @@ export async function NewReturnView({ kind, id, backHref = '/returns' }: { kind:
     );
   }
 
-  const contacts = await getCustomerCards(kind);
+  const [contacts, products] = await Promise.all([getCustomerCards(kind), productNames()]);
   return (
     <FormPage title={RETURN_TITLES[kind]} backHref={backHref}>
       <ReturnForm
+        products={products}
         kind={kind}
         customers={contacts.map((c) => ({ id: c.customer_id, name: c.name, outstanding: c.outstanding, overdue: c.overdue }))}
         cancelHref={backHref}
@@ -254,7 +282,7 @@ export async function EditReturnView({ kind, id, returnId }: { kind: ContactKind
   const [contact, entry] = await Promise.all([getCustomerById(id, kind), getReturnById(kind, id, returnId)]);
   if (!contact || !entry) notFound();
 
-  const [contacts, bills] = await Promise.all([getCustomerCards(kind), getCustomerSaleOptions(id, kind, returnId)]);
+  const [contacts, bills, products] = await Promise.all([getCustomerCards(kind), getCustomerSaleOptions(id, kind, returnId), productNames()]);
   const href = `${terms.base}/${id}`;
   return (
     <FormPage title={`Edit ${RETURN_TITLES[kind].toLowerCase()}`} description={contact.name} backHref={href}>
@@ -264,6 +292,7 @@ export async function EditReturnView({ kind, id, returnId }: { kind: ContactKind
         initialSales={bills}
         cancelHref={href}
         entry={entry}
+        products={products}
       />
     </FormPage>
   );

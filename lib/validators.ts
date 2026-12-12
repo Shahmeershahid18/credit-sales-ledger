@@ -39,14 +39,31 @@ export const PaymentSchema = z.object({
   notes: optionalText,
 });
 
-/** A customer return or vendor return: the reason is required */
-export const ReturnSchema = z.object({
-  customer_id: z.string().min(1, 'Please select the party'),
-  return_date: dateField,
-  amount: z.coerce.number().positive('The return amount must be greater than 0'),
-  sale_id: optionalText,
-  reason: z.string().trim().min(2, 'Please enter the reason for the return').max(200, 'The reason is too long'),
-});
+const optionalNumber = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (v === '' || v === null || v === undefined ? null : v), schema.nullable());
+
+/**
+ * A customer return or vendor return: the reason is required. With a quantity and rate
+ * (and the product), the amount is quantity x rate.
+ */
+export const ReturnSchema = z
+  .object({
+    customer_id: z.string().min(1, 'Please select the party'),
+    return_date: dateField,
+    amount: z.coerce.number().positive('The return amount must be greater than 0'),
+    sale_id: optionalText,
+    reason: z.string().trim().min(2, 'Please enter the reason for the return').max(200, 'The reason is too long'),
+    material: z.string().trim().max(80, 'The product name is too long').nullish().transform((v) => v || null),
+    quantity: optionalNumber(z.coerce.number().positive('The quantity must be greater than 0')),
+    unit: z.string().trim().max(20).nullish().transform((v) => v || null),
+    rate: optionalNumber(z.coerce.number().min(0, 'The rate cannot be negative')),
+  })
+  .refine((r) => (r.quantity === null) === (r.rate === null), { message: 'Enter both the quantity and the rate, or neither', path: ['quantity'] })
+  .refine((r) => r.quantity === null || r.material, { message: 'Please enter the product returned', path: ['material'] })
+  .transform((r) =>
+    r.quantity !== null && r.rate !== null ? { ...r, amount: Math.round(r.quantity * r.rate * 100) / 100, unit: r.unit ?? 'kg' } : r
+  )
+  .refine((r) => r.amount > 0, { message: 'The return amount must be greater than 0', path: ['amount'] });
 
 function optionalRate(message: string) {
   return z.preprocess(

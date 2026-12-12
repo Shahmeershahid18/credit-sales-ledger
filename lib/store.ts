@@ -572,16 +572,22 @@ export function buildMonthFlows(
 export function buildQuantityHistory(
   months: string[],
   parties: { id: string; name: string }[],
-  sales: { customer_id: string; material: string; unit: string | null; quantity: number; sale_date: string; is_opening?: boolean }[]
+  sales: { customer_id: string; material: string; unit: string | null; quantity: number; sale_date: string; is_opening?: boolean }[],
+  returns: { customer_id: string; material: string; unit: string | null; quantity: number; date: string }[] = [] // taken off
 ): QuantityHistory {
   const monthIndex = new Map(months.map((m, i) => [m, i]));
   const names = new Map(parties.map((p) => [p.id, p.name]));
   const materials = new Map<string, QuantityMaterial & { byParty: Map<string, QuantityMaterial['parties'][number]> }>();
 
-  for (const s of newBusiness(sales)) {
+  // Sales add, returned goods (entered with product and quantity) take off
+  const moves = [
+    ...newBusiness(sales).map((s) => ({ ...s, sign: 1 })),
+    ...returns.map((r) => ({ customer_id: r.customer_id, material: r.material, unit: r.unit, quantity: r.quantity, sale_date: r.date, sign: -1 })),
+  ];
+  for (const s of moves) {
     const i = monthIndex.get(s.sale_date.slice(0, 7));
-    const qty = Number(s.quantity);
-    if (i === undefined || !(qty > 0)) continue;
+    const qty = Number(s.quantity) * s.sign;
+    if (i === undefined || !(Number(s.quantity) > 0)) continue;
     const key = quantityKey(s.material, s.unit);
     let m = materials.get(key);
     if (!m) {
@@ -602,7 +608,7 @@ export function buildQuantityHistory(
       p = { id: s.customer_id, name: names.get(s.customer_id) ?? 'Unknown', total: 0, byMonth: months.map(() => 0) };
       m.byParty.set(s.customer_id, p);
     }
-    m.entries += 1;
+    if (s.sign > 0) m.entries += 1;
     m.total += qty;
     m.byMonth[i] += qty;
     p.total += qty;
@@ -778,6 +784,15 @@ export function calculatePartyLedger(
       amount,
       debit: isPaid ? amount : 0,
       credit: isPaid ? 0 : amount,
+      // Returns: what came back (product, quantity × rate)
+      ...(p.method === 'return' && p.return_material
+        ? {
+            material: p.return_material,
+            quantity: p.return_quantity ?? undefined,
+            unit: p.return_unit ?? undefined,
+            rate: p.return_rate ?? undefined,
+          }
+        : {}),
       method: p.method,
       against: linked ? `${linked.material} · ${formatDate(linked.sale_date)}` : undefined,
       notes: p.notes,

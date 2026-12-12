@@ -56,7 +56,12 @@ function subtitle(row: PartyLedgerRow) {
     case 'paid':
       return [METHOD[row.method ?? 'cash'], row.against ? `for ${row.against}` : ''].filter(Boolean).join(' · ');
     case 'return':
-      return ['Goods returned', row.against ? `from ${row.against}` : ''].filter(Boolean).join(' · ');
+      return [
+        row.material ? `Returned ${row.material}${row.quantity ? ` · ${row.quantity} ${row.unit ?? ''} × ${formatRs(row.rate)}` : ''}` : 'Goods returned',
+        row.against ? `from ${row.against}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
     case 'adjustment':
       return `${formatRs(row.amount)} of purchases set off against sales`;
   }

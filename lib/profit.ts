@@ -25,8 +25,9 @@ import { shiftMonth, unitGroup } from './format';
 //                 before both have a stock count. Exact: it includes waste and every cost
 //                 that went into stock.
 //   * 'estimate': quantity sold × the cost, until the month is counted. The cost saved with
-//                 the sale wins; sales without one use the customer's own cost price, else
-//                 the general one.
+//                 the sale wins. A sale without one uses, in this order: the customer's own
+//                 cost price, the nearest earlier cost saved with a sale of that product (costs
+//                 change by date), the general cost price, the nearest later saved cost.
 // Customer returns lower sales (and their cost, in the estimate); vendor returns lower
 // purchases. Opening balances are not sales or purchases. Owner investment and
 // withdrawals are not income or expenses.
@@ -35,7 +36,11 @@ export type ProfitSale = Pick<
   CreditSale,
   'id' | 'customer_id' | 'kind' | 'sale_date' | 'material' | 'quantity' | 'unit' | 'amount' | 'is_opening' | 'cost_rate'
 >;
-export type ProfitReturn = Pick<Payment, 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'>; // method 'return' only
+// method 'return' only; the details (product, quantity, rate) are there when they were entered
+export type ProfitReturn = Pick<Payment, 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'> &
+  Partial<Pick<Payment, 'id' | 'return_material' | 'return_quantity' | 'return_unit' | 'return_rate'>>;
+/** A cost saved with a sale: the product's cost on that date */
+export type CostPoint = { customer_id: string; material: string; unit: string; date: string; cost: number };
 export type ProfitEntry = Pick<BusinessEntry, 'kind' | 'entry_date' | 'amount' | 'category'>;
 export type ProfitCount = Pick<StockCount, 'month' | 'total'>;
 export type ProfitCost = Pick<Material, 'name' | 'unit' | 'cost_price'>;
@@ -48,6 +53,7 @@ export type ProfitInputs = {
   counts: ProfitCount[];
   materials: ProfitCost[];
   customerCosts: ProfitCustomerCost[]; // customers' own cost prices
+  costHistory?: CostPoint[]; // every cost saved with a sale (any date); taken from `sales` when left out
 };
 
 /** Wording for the three kinds of business entry */
@@ -84,19 +90,95 @@ export function convertQuantity(qty: number, from: string, to: string): number |
   return a.key === b.key ? (qty * a.factor) / b.factor : null;
 }
 
-/** Cost prices: each customer's own, and the general ones of the saved products */
-export type CostBook = { general: Map<string, ProfitCost>; customer: Map<string, { unit: string; cost_price: number }> };
+/**
+ * Cost prices: each customer's own, the general ones of the saved products, and every
+ * cost saved with a sale, by product and date
+ */
+export type CostBook = {
+  general: Map<string, ProfitCost>;
+  customer: Map<string, { unit: string; cost_price: number }>;
+  history: Map<string, CostPoint[]>; // by product, oldest first
+};
 
 const customerKey = (customerId: string, material: string) => `${customerId}|${nameKey(material)}`;
 
-export function costBook(materials: ProfitCost[], customerCosts: ProfitCustomerCost[] = []): CostBook {
+/** Costs saved with sales, from a list of sales */
+export function costPoints(sales: Pick<ProfitSale, 'customer_id' | 'kind' | 'sale_date' | 'material' | 'unit' | 'is_opening' | 'cost_rate'>[]): CostPoint[] {
+  return sales
+    .filter((s) => s.kind === 'customer' && !s.is_opening && s.cost_rate !== null && s.cost_rate !== undefined)
+    .map((s) => ({ customer_id: s.customer_id, material: s.material, unit: s.unit, date: s.sale_date, cost: Number(s.cost_rate) }));
+}
+
+export function costBook(materials: ProfitCost[], customerCosts: ProfitCustomerCost[] = [], history: CostPoint[] = []): CostBook {
   const customer = new Map<string, { unit: string; cost_price: number }>();
   for (const c of customerCosts) {
     if (c.cost_price !== null && c.cost_price !== undefined) {
       customer.set(customerKey(c.customer_id, c.material), { unit: c.unit, cost_price: Number(c.cost_price) });
     }
   }
-  return { general: new Map(materials.map((m) => [nameKey(m.name), m])), customer };
+  const byProduct = new Map<string, CostPoint[]>();
+  for (const p of history) byProduct.set(nameKey(p.material), [...(byProduct.get(nameKey(p.material)) ?? []), p]);
+  for (const list of byProduct.values()) list.sort((a, b) => a.date.localeCompare(b.date));
+  return { general: new Map(materials.map((m) => [nameKey(m.name), m])), customer, history: byProduct };
+}
+
+/** Where a cost came from: saved with the sale, a cost price, or carried from another sale's saved cost */
+export type CostSource = 'saved' | 'price' | 'carried' | 'later';
+
+/**
+ * The cost of one unit (in `unit`) of a customer's product on `date`, when the sale itself
+ * has none: their own cost price, else the nearest earlier saved cost of the product (the
+ * same customer's when two are on the same day), else the general cost price, else the
+ * nearest later saved cost
+ */
+export function unitCostOn(customerId: string, material: string, unit: string, date: string, book: CostBook): { value: number; source: CostSource } | null {
+  const own = book.customer.get(customerKey(customerId, material));
+  const ownValue = own ? pricePer(own.cost_price, own.unit, unit) : null;
+  if (ownValue !== null) return { value: ownValue, source: 'price' };
+
+  const points = (book.history.get(nameKey(material)) ?? [])
+    .map((p) => ({ ...p, value: pricePer(p.cost, p.unit, unit) }))
+    .filter((p): p is CostPoint & { value: number } => p.value !== null);
+  const earlier = points.filter((p) => p.date <= date);
+  if (earlier.length) {
+    const lastDate = earlier[earlier.length - 1].date;
+    const sameDay = earlier.filter((p) => p.date === lastDate);
+    return { value: (sameDay.find((p) => p.customer_id === customerId) ?? sameDay[sameDay.length - 1]).value, source: 'carried' };
+  }
+
+  const product = book.general.get(nameKey(material));
+  const general = product && product.cost_price !== null && product.cost_price !== undefined ? pricePer(Number(product.cost_price), product.unit, unit) : null;
+  if (general !== null) return { value: general, source: 'price' };
+
+  const later = points.find((p) => p.date > date);
+  return later ? { value: later.value, source: 'later' } : null;
+}
+
+/** The cost of one unit of a sale: the cost saved with it, else as `unitCostOn` finds it on the sale date */
+export function saleUnitCost(
+  sale: Pick<ProfitSale, 'customer_id' | 'material' | 'unit' | 'sale_date' | 'cost_rate'>,
+  book: CostBook
+): { value: number; source: CostSource } | null {
+  if (sale.cost_rate !== null && sale.cost_rate !== undefined) return { value: Number(sale.cost_rate), source: 'saved' };
+  return unitCostOn(sale.customer_id, sale.material, sale.unit, sale.sale_date, book);
+}
+
+/**
+ * What the goods of a detailed return (product, quantity) cost you: the linked sale's unit
+ * cost when it is that product, else the product's cost on the return date. Null without
+ * details or a cost.
+ */
+export function returnCost(r: ProfitReturn, book: CostBook, salesById: Map<string, ProfitSale>): number | null {
+  if (!r.return_material || !r.return_quantity) return null;
+  const unit = r.return_unit || 'kg';
+  const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
+  if (sale && nameKey(sale.material) === nameKey(r.return_material)) {
+    const c = saleUnitCost(sale, book);
+    const value = c ? pricePer(c.value, sale.unit, unit) : null;
+    if (value !== null) return Number(r.return_quantity) * value;
+  }
+  const c = unitCostOn(r.customer_id, r.return_material, unit, r.payment_date, book);
+  return c ? Number(r.return_quantity) * c.value : null;
 }
 
 /** The cost price used for a customer's sale of a product: theirs, else the general one */
@@ -108,18 +190,15 @@ export function costPriceFor(customerId: string, material: string, book: CostBoo
   return { unit: product.unit, cost_price: Number(product.cost_price), own: false };
 }
 
-/** What a sale cost you: its saved cost, else the cost price; null without a usable one */
-export function saleCost(sale: Pick<ProfitSale, 'customer_id' | 'material' | 'quantity' | 'unit' | 'cost_rate'>, book: CostBook): number | null {
-  if (sale.cost_rate !== null && sale.cost_rate !== undefined) return Number(sale.quantity) * Number(sale.cost_rate);
-  const price = costPriceFor(sale.customer_id, sale.material, book);
-  if (!price) return null;
-  const qty = convertQuantity(Number(sale.quantity), sale.unit, price.unit);
-  return qty === null ? null : qty * price.cost_price;
+/** What a sale cost you (see `saleUnitCost`); null without any usable cost */
+export function saleCost(sale: Pick<ProfitSale, 'customer_id' | 'material' | 'quantity' | 'unit' | 'sale_date' | 'cost_rate'>, book: CostBook): number | null {
+  const c = saleUnitCost(sale, book);
+  return c ? Number(sale.quantity) * c.value : null;
 }
 
 /** Profit for each month in `months` (YYYY-MM, any order) */
 export function buildProfitMonths(months: string[], input: ProfitInputs): ProfitMonth[] {
-  const costs = costBook(input.materials, input.customerCosts);
+  const costs = costBook(input.materials, input.customerCosts, input.costHistory ?? costPoints(input.sales));
   const counts = new Map(input.counts.map((c) => [c.month, Number(c.total)]));
   const salesById = new Map(input.sales.map((s) => [s.id, s]));
 
@@ -154,9 +233,15 @@ export function buildProfitMonths(months: string[], input: ProfitInputs): Profit
         costedSales += Number(s.amount);
       }
     }
-    // Goods returned by customers come back at cost: the linked sale's cost ratio, or the month's
+    // Goods returned by customers come back at cost: a detailed return at its product's cost,
+    // else at the linked sale's cost ratio, or the month's
     const monthRatio = costedSales > 0 ? estimate / costedSales : 0;
     for (const r of customerReturns) {
+      const detailed = returnCost(r, costs, salesById);
+      if (detailed !== null) {
+        estimate -= detailed;
+        continue;
+      }
       const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
       const saleCostValue = sale ? saleCost(sale, costs) : null;
       const ratio = sale && saleCostValue !== null && Number(sale.amount) > 0 ? saleCostValue / Number(sale.amount) : monthRatio;
@@ -275,13 +360,15 @@ export function buildCustomerMargins(
       r.costedSales += Number(s.amount);
     }
   }
-  // Returned goods come back at the customer's own cost ratio
+  // Returned goods come back at cost: a detailed return at its product's cost, else at the
+  // customer's own cost ratio this month
   const ratios = new Map([...rows.values()].map((r) => [r.id, r.costedSales > 0 ? r.cost / r.costedSales : 0]));
+  const salesById = new Map(sales.map((x) => [x.id, x]));
   for (const ret of returns) {
     if (ret.kind !== 'customer' || ret.is_opening || !inMonth(ret.payment_date, month)) continue;
     const r = row(ret.customer_id);
     r.returned += Number(ret.amount);
-    r.cost -= Number(ret.amount) * (ratios.get(r.id) ?? 0);
+    r.cost -= returnCost(ret, book, salesById) ?? Number(ret.amount) * (ratios.get(r.id) ?? 0);
   }
   return [...rows.values()]
     .map((r) => ({ id: r.id, name: r.name, sales: r.sales, returned: r.returned, cost: r.cost, uncosted: r.uncosted }))
@@ -350,16 +437,10 @@ export type SummarySale = Pick<
   CreditSale,
   'id' | 'customer_id' | 'kind' | 'sale_date' | 'material' | 'quantity' | 'unit' | 'rate' | 'amount' | 'is_opening' | 'cost_rate'
 >;
-export type SummaryReturn = Pick<Payment, 'id' | 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'>;
+export type SummaryReturn = Pick<Payment, 'id' | 'customer_id' | 'kind' | 'payment_date' | 'amount' | 'sale_id' | 'is_opening'> &
+  Partial<Pick<Payment, 'return_material' | 'return_quantity' | 'return_unit' | 'return_rate'>>;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
-
-/** What one unit of a sale cost: the cost saved with it, else the customer's or the general cost price */
-export function unitCost(sale: Pick<SummarySale, 'customer_id' | 'material' | 'unit' | 'cost_rate'>, book: CostBook): number | null {
-  if (sale.cost_rate !== null && sale.cost_rate !== undefined) return Number(sale.cost_rate);
-  const price = costPriceFor(sale.customer_id, sale.material, book);
-  return price ? pricePer(price.cost_price, price.unit, sale.unit) : null;
-}
 
 /**
  * Adds quantities up, one total per kind of unit: "50 pcs" + "5 truck" stay apart, kg and
@@ -390,11 +471,12 @@ export function buildProfitSummary(
     returns: SummaryReturn[];
     materials: ProfitCost[];
     customerCosts: ProfitCustomerCost[];
+    costHistory?: CostPoint[];
     expenses: number;
   },
   names: Map<string, string>
 ): ProfitSummary {
-  const book = costBook(input.materials, input.customerCosts);
+  const book = costBook(input.materials, input.customerCosts, input.costHistory ?? costPoints(input.sales));
   const salesById = new Map(input.sales.map((s) => [s.id, s]));
   const nameOf = (id: string) => names.get(id) ?? 'Unknown';
 
@@ -407,7 +489,8 @@ export function buildProfitSummary(
   for (const s of sold) {
     const quantity = Number(s.quantity);
     const rate = Number(s.rate);
-    const cost = unitCost(s, book);
+    const found = saleUnitCost(s, book);
+    const cost = found ? round2(found.value) : null;
     const margin = cost === null ? null : round2(rate - cost);
     const line: ProfitSummaryLine = {
       id: s.id,
@@ -417,6 +500,7 @@ export function buildProfitSummary(
       unit: s.unit,
       rate,
       cost,
+      costSource: found?.source ?? null,
       margin,
       profit: margin === null ? null : round2(margin * quantity),
       amount: Number(s.amount),
@@ -442,20 +526,38 @@ export function buildProfitSummary(
       const amount = Number(r.amount);
       const sale = r.sale_id ? salesById.get(r.sale_id) : undefined;
       const customer = customers.get(r.customer_id);
+      // A detailed return: the margin on exactly what came back (amount - its cost)
+      if (r.return_material && r.return_quantity) {
+        const cost = returnCost(r, book, salesById);
+        return {
+          id: r.id,
+          customerId: r.customer_id,
+          customer: nameOf(r.customer_id),
+          product: r.return_material,
+          date: r.payment_date,
+          quantity: Number(r.return_quantity),
+          unit: r.return_unit ?? null,
+          rate: r.return_rate ?? null,
+          amount,
+          profitReversed: cost === null ? null : round2(amount - cost),
+        };
+      }
+      // Without details: the linked sale's margin share, else the customer's this month
       let ratio: number | null = null;
       if (sale && Number(sale.rate) > 0) {
-        const cost = unitCost(sale, book);
-        if (cost !== null) ratio = (Number(sale.rate) - cost) / Number(sale.rate);
+        const c = saleUnitCost(sale, book);
+        if (c) ratio = (Number(sale.rate) - c.value) / Number(sale.rate);
       }
       if (ratio === null && customer && customer.costedAmount > 0) ratio = customer.profit / customer.costedAmount;
       return {
         id: r.id,
         customerId: r.customer_id,
         customer: nameOf(r.customer_id),
-        product: sale ? sale.material.trim() : null,
+        product: sale ? sale.material.trim() : r.return_material ?? null,
         date: r.payment_date,
         quantity: sale && Number(sale.rate) > 0 ? Math.round((amount / Number(sale.rate)) * 1000) / 1000 : null,
         unit: sale ? sale.unit : null,
+        rate: sale ? Number(sale.rate) : null,
         amount,
         profitReversed: ratio === null ? null : round2(amount * ratio),
       };

@@ -22,7 +22,7 @@ import {
   topBalances,
   buildQuantityHistory,
 } from './store';
-import { buildCustomerMargins, buildItemMargins, buildProfitSummary, buildProfitMonths, convertQuantity, costBook, expensesByCategory, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
+import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -171,6 +171,10 @@ function toPayment(r: PaymentRow): Payment {
     settlement_id: r.settlement_id ?? null,
     notes: r.notes,
     is_opening: r.is_opening ?? false,
+    return_material: r.return_material ?? null,
+    return_quantity: r.return_quantity === null || r.return_quantity === undefined ? null : num(r.return_quantity),
+    return_unit: r.return_unit ?? null,
+    return_rate: r.return_rate === null || r.return_rate === undefined ? null : num(r.return_rate),
     created_at: r.created_at,
   };
 }
@@ -640,12 +644,12 @@ export async function getQuantityHistory(kind: ContactKind, from: string, to: st
   const ctx = await getCtx();
 
   if (!ctx) {
-    const { customers, sales } = getDemoData();
-    return buildQuantityHistory(months, customers, sales.filter((s) => s.kind === kind));
+    const { customers, sales, payments } = getDemoData();
+    return buildQuantityHistory(months, customers, sales.filter((s) => s.kind === kind), returnedGoods(payments, kind, `${from}-01`, nextMonthStart(to)));
   }
 
   const { db, ownerId } = ctx;
-  const [parties, sales] = await Promise.all([
+  const [parties, sales, returns] = await Promise.all([
     fetchCustomers(ctx),
     fetchAll((a, b) =>
       db
@@ -659,12 +663,33 @@ export async function getQuantityHistory(kind: ContactKind, from: string, to: st
         .order('id')
         .range(a, b)
     ),
+    // All columns: the return details are there once the return-details migration has added them
+    fetchAll((a, b) =>
+      db
+        .from('payments')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .eq('kind', kind)
+        .eq('method', 'return')
+        .gte('payment_date', `${from}-01`)
+        .lt('payment_date', nextMonthStart(to))
+        .order('id')
+        .range(a, b)
+    ),
   ]);
   return buildQuantityHistory(
     months,
     parties,
-    sales.map((s) => ({ ...s, quantity: num(s.quantity) }))
+    sales.map((s) => ({ ...s, quantity: num(s.quantity) })),
+    returnedGoods(returns.map(toPayment), kind, `${from}-01`, nextMonthStart(to))
   );
+}
+
+/** Returns entered with product and quantity, of one side, dated from `start` up to `end` */
+function returnedGoods(payments: Payment[], kind: ContactKind, start: string, end: string) {
+  return payments
+    .filter((p) => p.kind === kind && p.method === 'return' && p.return_material && p.return_quantity && p.payment_date >= start && p.payment_date < end)
+    .map((p) => ({ customer_id: p.customer_id, material: p.return_material!, unit: p.return_unit ?? null, quantity: Number(p.return_quantity), date: p.payment_date }));
 }
 
 async function fetchPeriodRows({ db, ownerId }: Ctx, kind: ContactKind, start: string, end: string) {
@@ -821,7 +846,7 @@ export async function getCustomerSaleOptions(customerId: string, kind: ContactKi
 type MaterialRow = Database['public']['Tables']['materials']['Row'];
 type MaterialInput = { name: string; unit: string; rate: number | null; purchase_rate: number | null };
 
-const LATEST_MIGRATION = 'supabase/migrations/20261124000000_sale_cost.sql';
+const LATEST_MIGRATION = 'supabase/migrations/20261212000000_return_details.sql';
 
 /**
  * True when a PostgREST error means a table or column from a newer migration is missing
@@ -1490,7 +1515,17 @@ export async function deleteLedgerEntry(partyId: string, type: PartyEntryType, i
 // (kind 'vendor'). Stored as payments with method 'return' and the reason in notes.
 // ---------------------------------------------------------------------------
 
-type ReturnInput = { customer_id: string; return_date: string; amount: number; sale_id?: string | null; reason: string };
+type ReturnInput = {
+  customer_id: string;
+  return_date: string;
+  amount: number;
+  sale_id?: string | null;
+  reason: string;
+  material?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  rate?: number | null;
+};
 
 /** One return of a party, for its edit page */
 export async function getReturnById(kind: ContactKind, partyId: string, id: string): Promise<Payment | null> {
@@ -1507,7 +1542,23 @@ function returnValues(kind: ContactKind, data: ReturnInput) {
     method: 'return' as const,
     sale_id: data.sale_id || null,
     notes: data.reason,
+    return_material: data.material?.trim() || null,
+    return_quantity: data.quantity ?? null,
+    return_unit: data.quantity ? data.unit || null : null,
+    return_rate: data.quantity ? data.rate ?? null : null,
   };
+}
+
+/**
+ * Before the return-details migration there are no detail columns: the details go into the
+ * reason instead, so nothing typed is lost ("Damaged (SI Tech Lam White 83 kg @ 900)")
+ */
+function withoutReturnDetails(values: ReturnType<typeof returnValues>) {
+  const { return_material, return_quantity, return_unit, return_rate, ...rest } = values;
+  const details = return_material
+    ? `${return_material}${return_quantity ? ` ${return_quantity} ${return_unit ?? ''} @ ${return_rate ?? ''}` : ''}`.replace(/\s+/g, ' ').trim()
+    : '';
+  return { ...rest, notes: details ? `${rest.notes} (${details})` : rest.notes };
 }
 
 /** Records a customer return (lowers what they owe) or a vendor return (lowers what you owe) */
@@ -1528,14 +1579,13 @@ export async function createReturn(kind: ContactKind, data: ReturnInput): Promis
     return entry;
   }
 
-  const { data: row, error } = await ctx.db
-    .from('payments')
-    .insert({ ...values, owner_id: ctx.ownerId })
-    .select()
-    .single();
-  if (error) {
-    if (error.code === '23503') throw new Error(/sale/.test(error.message) ? wrongEntry : `${terms.One} not found`);
-    throw schemaError(error);
+  const insert = (v: Partial<typeof values>) =>
+    ctx.db.from('payments').insert({ ...(v as typeof values), owner_id: ctx.ownerId }).select().single();
+  let { data: row, error } = await insert(values);
+  if (error && isMissingSchema(error)) ({ data: row, error } = await insert(withoutReturnDetails(values)));
+  if (error || !row) {
+    if (error?.code === '23503') throw new Error(/sale/.test(error.message) ? wrongEntry : `${terms.One} not found`);
+    throw error ? schemaError(error) : new Error('Failed to save the return');
   }
   return toPayment(row);
 }
@@ -1560,15 +1610,10 @@ export async function updateReturn(kind: ContactKind, id: string, data: ReturnIn
   }
 
   if (!UUID_RE.test(id)) throw missing;
-  const { data: row, error } = await ctx.db
-    .from('payments')
-    .update(values)
-    .eq('id', id)
-    .eq('owner_id', ctx.ownerId)
-    .eq('kind', kind)
-    .eq('method', 'return')
-    .select()
-    .maybeSingle();
+  const update = (v: Partial<typeof values>) =>
+    ctx.db.from('payments').update(v).eq('id', id).eq('owner_id', ctx.ownerId).eq('kind', kind).eq('method', 'return').select().maybeSingle();
+  let { data: row, error } = await update(values);
+  if (error && isMissingSchema(error)) ({ data: row, error } = await update(withoutReturnDetails(values)));
   if (error) {
     if (error.code === '23503') throw new Error(/sale/.test(error.message) ? wrongEntry : `${terms.One} not found`);
     throw schemaError(error);
@@ -1629,6 +1674,10 @@ export async function getReturns(kind: ContactKind, start: string, end: string):
         amount: Number(r.amount),
         reason: r.notes ?? '',
         against: bill ? `${bill.material} · ${formatDate(bill.sale_date)}` : null,
+        product: r.return_material ?? null,
+        quantity: r.return_quantity ?? null,
+        unit: r.return_unit ?? null,
+        rate: r.return_rate ?? null,
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date) || a.partyName.localeCompare(b.partyName));
@@ -1794,6 +1843,44 @@ async function fetchProfitSales({ db, ownerId }: Ctx, start: string, end: string
 }
 
 /**
+ * Every cost saved with a sale, of any date: a sale without its own cost takes the nearest
+ * earlier one of its product. Empty before the sale-cost migration.
+ */
+async function fetchCostHistory({ db, ownerId }: Ctx): Promise<CostPoint[]> {
+  try {
+    const rows = await fetchAll((a, b) =>
+      db
+        .from('credit_sales')
+        .select('*')
+        .eq('owner_id', ownerId)
+        .eq('kind', 'customer')
+        .eq('is_opening', false)
+        .not('cost_rate', 'is', null)
+        .order('id')
+        .range(a, b)
+    );
+    return costPoints(rows.map(toSale));
+  } catch (err) {
+    if (err instanceof SchemaUpdateError) return [];
+    throw err;
+  }
+}
+
+export type ProductCost = { value: number; unit: string; date: string };
+
+/** The latest cost saved with a sale, per product (lower-case name), for the sale form */
+export async function getLatestProductCosts(): Promise<Record<string, ProductCost>> {
+  const ctx = await getCtx();
+  const points = ctx ? await fetchCostHistory(ctx) : costPoints(getDemoData().sales);
+  const latest: Record<string, ProductCost> = {};
+  for (const p of points) {
+    const key = p.material.trim().toLowerCase();
+    if (!latest[key] || p.date >= latest[key].date) latest[key] = { value: p.cost, unit: p.unit, date: p.date };
+  }
+  return latest;
+}
+
+/**
  * Everything the profit figures need for the months `from` to `to` (YYYY-MM), or null
  * when the profit migration has not been run yet
  */
@@ -1808,6 +1895,7 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
       counts: d.stockCounts,
       materials: d.materials,
       customerCosts: d.customerPrices,
+      costHistory: costPoints(d.sales),
     };
   }
 
@@ -1815,12 +1903,12 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
   const start = monthStart(from);
   const end = nextMonthStart(to);
   try {
-    const [sales, returns, entries, counts, materials, customerCosts] = await Promise.all([
+    const [sales, returns, entries, counts, materials, customerCosts, costHistory] = await Promise.all([
       fetchProfitSales(ctx, start, end),
       fetchAll((a, b) =>
         db
           .from('payments')
-          .select('id, customer_id, kind, payment_date, amount, sale_id, is_opening')
+          .select('*') // with the return details once the return-details migration has added them
           .eq('owner_id', ownerId)
           .eq('method', 'return')
           .gte('payment_date', start)
@@ -1850,14 +1938,16 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
       ),
       fetchAll((a, b) => db.from('materials').select('id, name, unit, cost_price').eq('owner_id', ownerId).order('id').range(a, b)),
       fetchCustomerPrices(ctx),
+      fetchCostHistory(ctx),
     ]);
     return {
       sales,
-      returns: returns.map((r) => ({ ...r, kind: toKind(r.kind), amount: num(r.amount) })),
+      returns: returns.map(toPayment),
       entries: entries.map((e) => ({ ...e, kind: toEntryKind(e.kind), amount: num(e.amount) })),
       counts: counts.map((c) => ({ month: c.month.slice(0, 7), total: num(c.total) })),
       materials: materials.map((m) => ({ ...m, cost_price: m.cost_price === null ? null : num(m.cost_price) })),
       customerCosts,
+      costHistory,
     };
   } catch (err) {
     if (err instanceof SchemaUpdateError) return null;
@@ -1880,7 +1970,7 @@ export async function getProfitReport(month: string, historyMonths = 12): Promis
   const inputs = await loadProfitInputs(from, month);
   if (!inputs) return null;
   const history = buildProfitMonths(monthRange(from, month), inputs);
-  const book = costBook(inputs.materials, inputs.customerCosts);
+  const book = costBook(inputs.materials, inputs.customerCosts, inputs.costHistory);
   const parties = await getParties();
   return {
     month: history[history.length - 1],
@@ -1911,14 +2001,21 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
       .reduce((t, e) => t + e.amount, 0);
     return buildProfitSummary(
       month,
-      { sales: d.sales, returns: d.payments.filter((p) => p.method === 'return'), materials: d.materials, customerCosts: d.customerPrices, expenses },
+      {
+        sales: d.sales,
+        returns: d.payments.filter((p) => p.method === 'return'),
+        materials: d.materials,
+        customerCosts: d.customerPrices,
+        costHistory: costPoints(d.sales),
+        expenses,
+      },
       names
     );
   }
 
   const { db, ownerId } = ctx;
   try {
-    const [sales, returns, entries, materials, customerCosts] = await Promise.all([
+    const [sales, returns, entries, materials, customerCosts, costHistory] = await Promise.all([
       fetchAll((a, b) =>
         db
           .from('credit_sales')
@@ -1956,6 +2053,7 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
       ),
       fetchAll((a, b) => db.from('materials').select('id, name, unit, cost_price').eq('owner_id', ownerId).order('id').range(a, b)),
       fetchCustomerPrices(ctx),
+      fetchCostHistory(ctx),
     ]);
 
     // Returns can come from a sale of an earlier month: load those sales too
@@ -1973,6 +2071,7 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
         returns: returns.map(toPayment),
         materials: materials.map((m) => ({ ...m, cost_price: m.cost_price === null ? null : num(m.cost_price) })),
         customerCosts,
+        costHistory,
         expenses: entries.reduce((t, e) => t + num(e.amount), 0),
       },
       names

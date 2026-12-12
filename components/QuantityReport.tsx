@@ -16,7 +16,7 @@ interface QuantityReportProps {
   description: string; // the months covered, e.g. "Last 12 months"
 }
 
-const qtyOrDash = (qty: number) => (qty > 0 ? formatQuantity(qty) : '—');
+const qtyOrDash = (qty: number) => (qty !== 0 ? formatQuantity(qty) : '—'); // negative: more returned than sold
 
 /**
  * Customer-wise (or vendor-wise) monthly quantity of one material at a time, in that
@@ -45,7 +45,7 @@ export function QuantityReport({ kind, history, description }: QuantityReportPro
         <div>
           <h2 className="text-sm font-semibold text-zinc-900">Quantity by {terms.one}</h2>
           <p className="text-xs text-zinc-500 mt-0.5">
-            {description}: quantity {verb} each month, combined or one material at a time
+            {description}: quantity {verb} each month (returned goods taken off), combined or one material at a time
           </p>
           {material?.combines && (
             <p className="text-xs text-zinc-600 mt-1">
@@ -107,7 +107,7 @@ export function QuantityReport({ kind, history, description }: QuantityReportPro
                 </div>
                 <p className="mt-1.5 flex flex-wrap gap-1.5">
                   {months.map((m, i) =>
-                    p.byMonth[i] > 0 ? (
+                    p.byMonth[i] !== 0 ? (
                       <span key={m} className="px-2 py-0.5 rounded-md bg-zinc-100 text-xs text-zinc-700 tabular-nums">
                         {formatMonthShort(m)} {m.slice(2, 4)}: <span className="font-medium text-zinc-900">{formatQuantity(p.byMonth[i])}</span>
                       </span>
@@ -151,7 +151,7 @@ export function QuantityReport({ kind, history, description }: QuantityReportPro
                       </Link>
                     </td>
                     {p.byMonth.map((q, i) => (
-                      <td key={months[i]} className={`py-2.5 px-2 text-right tabular-nums ${q > 0 ? 'text-zinc-900' : 'text-zinc-300'}`}>
+                      <td key={months[i]} className={`py-2.5 px-2 text-right tabular-nums ${q !== 0 ? (q < 0 ? 'text-rose-700' : 'text-zinc-900') : 'text-zinc-300'}`}>
                         {qtyOrDash(q)}
                       </td>
                     ))}
@@ -163,7 +163,7 @@ export function QuantityReport({ kind, history, description }: QuantityReportPro
                 <tr className="bg-zinc-50 border-t border-zinc-200 font-semibold text-zinc-900">
                   <td className="py-2.5 px-4 sticky left-0 bg-zinc-50">Total</td>
                   {material.byMonth.map((q, i) => (
-                    <td key={months[i]} className={`py-2.5 px-2 text-right tabular-nums ${q > 0 ? '' : 'text-zinc-300'}`}>
+                    <td key={months[i]} className={`py-2.5 px-2 text-right tabular-nums ${q !== 0 ? '' : 'text-zinc-300'}`}>
                       {qtyOrDash(q)}
                     </td>
                   ))}

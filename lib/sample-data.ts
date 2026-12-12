@@ -108,6 +108,14 @@ export function createSampleData(): {
     payment('pmt-4', 'cust-4', 15, 180000, 'bank', 'Online transfer'),
     payment('vpm-1', 'vend-1', 18, 120000, 'bank', 'IBFT to Lucky Cement'),
     payment('vpm-2', 'vend-3', 20, 132000, 'cash', 'Paid at yard'),
+    // Khan Construction sent back 10 damaged bags of the Bestway cement
+    {
+      ...payment('ret-1', 'cust-2', 3, 13000, 'return', 'Damaged'),
+      return_material: 'Bestway Cement Bags',
+      return_quantity: 10,
+      return_unit: 'bag',
+      return_rate: 1300,
+    },
   ];
 
   // One pill per material, with the sale rate and the purchase rate where known

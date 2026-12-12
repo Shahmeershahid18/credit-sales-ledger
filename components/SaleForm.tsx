@@ -26,6 +26,7 @@ interface SaleFormProps {
   entry?: CreditSale; // editing this sale or purchase
   linkedPayments?: number; // payments recorded against `entry`
   customerRates?: Record<string, CustomerRate>; // sales: the preselected (or edited) customer's own and last rates
+  productCosts?: Record<string, { value: number; unit: string; date: string }>; // sales: each product's latest saved cost
 }
 
 const BASE_UNITS = ['bag', 'ton', 'kg', 'truck', 'pcs', 'ft', 'sqft', 'litre', 'can'];
@@ -34,14 +35,23 @@ const TERMS: Term[] = [30, 60, 90];
 
 /**
  * The cost to fill in for one unit of a sale (in the sale's unit): the customer's own cost
- * price, else the cost saved with their last sale of it, else the product's general cost price
+ * price; else the most recent saved cost of the product (their last sale of it, or anyone's
+ * if that is newer: costs change by date); else the product's general cost price
  */
-function costFor(rate: CustomerRate | undefined, saved: Material | undefined, saleUnit: string, who: string) {
+function costFor(
+  rate: CustomerRate | undefined,
+  latest: { value: number; unit: string; date: string } | undefined,
+  saved: Material | undefined,
+  saleUnit: string,
+  who: string
+) {
   const c = rate?.cost;
-  const own = c ? pricePer(c.value, c.unit, saleUnit) : null;
-  if (c && own !== null) {
-    return { value: String(own), note: c.source === 'own' ? `${who}'s cost price` : `Cost of their last sale, ${formatDate(c.date)}` };
-  }
+  const theirs = c ? pricePer(c.value, c.unit, saleUnit) : null;
+  if (c && c.source === 'own' && theirs !== null) return { value: String(theirs), note: `${who}'s cost price` };
+  const newest = latest ? pricePer(latest.value, latest.unit, saleUnit) : null;
+  const theirsIsNewer = c && theirs !== null && (newest === null || (c.date ?? '') >= (latest?.date ?? ''));
+  if (c && theirs !== null && theirsIsNewer) return { value: String(theirs), note: `Cost of their last sale, ${formatDate(c.date)}` };
+  if (latest && newest !== null) return { value: String(newest), note: `Latest cost of this product, ${formatDate(latest.date)}` };
   const general = saved && saved.cost_price !== null ? pricePer(saved.cost_price, saved.unit, saleUnit) : null;
   return general !== null ? { value: String(general), note: 'General cost price' } : null;
 }
@@ -56,6 +66,7 @@ export function SaleForm({
   entry,
   linkedPayments = 0,
   customerRates,
+  productCosts,
 }: SaleFormProps) {
   const router = useRouter();
   const terms = SIDES[kind];
@@ -85,18 +96,17 @@ export function SaleForm({
   const [rateNote, setRateNote] = useState<string | null>(null);
   // Sales: what one unit cost you, saved with the sale. Filled in like the rate; an old sale
   // without a saved cost gets today's cost price when it is edited.
-  const [cost, setCost] = useState(() => {
-    if (kind !== 'customer' || !entry) return '';
-    if (entry.cost_rate !== null && entry.cost_rate !== undefined) return String(entry.cost_rate);
-    const who = customers.find((c) => c.id === entry.customer_id)?.name ?? 'this customer';
-    const saved = materials.find((m) => m.name.toLowerCase() === entry.material.trim().toLowerCase());
-    return costFor(customerRates?.[entry.material.trim().toLowerCase()], saved, entry.unit, who)?.value ?? '';
-  });
-  const [costSource, setCostSource] = useState<'auto' | 'typed'>(
-    entry?.cost_rate !== null && entry?.cost_rate !== undefined ? 'typed' : 'auto'
-  );
+  // An older sale without a saved cost stays without one unless a cost is typed: its profit
+  // already uses the product's cost on the nearest earlier date, which today's cost would replace
+  const hasSavedCost = entry?.cost_rate !== null && entry?.cost_rate !== undefined;
+  const [cost, setCost] = useState(kind === 'customer' && entry && hasSavedCost ? String(entry.cost_rate) : '');
+  const [costSource, setCostSource] = useState<'auto' | 'typed'>(entry ? 'typed' : 'auto');
   const [costNote, setCostNote] = useState<string | null>(
-    entry?.cost_rate !== null && entry?.cost_rate !== undefined ? 'Saved with this sale' : null
+    !entry || kind !== 'customer'
+      ? null
+      : hasSavedCost
+      ? 'Saved with this sale'
+      : 'Not saved with this sale. Profit uses the cost of this product on the nearest earlier date; type a cost to save one.'
   );
   const latestCustomer = useRef('');
   const movedFrom = entry && customerId !== entry.customer_id ? customers.find((c) => c.id === entry.customer_id) : undefined;
@@ -151,7 +161,7 @@ export function SaleForm({
   const applyCost = (name: string, forCustomer: string, saleUnit: string, rates = ratesByCustomer[forCustomer], force = false) => {
     if (kind !== 'customer' || (!force && costSource === 'typed' && cost.trim())) return;
     const key = name.trim().toLowerCase();
-    const found = costFor(rates?.[key], materialList.find((m) => m.name.toLowerCase() === key), saleUnit, customerName(forCustomer));
+    const found = costFor(rates?.[key], productCosts?.[key], materialList.find((m) => m.name.toLowerCase() === key), saleUnit, customerName(forCustomer));
     setCost(found?.value ?? '');
     setCostNote(found?.note ?? null);
     setCostSource('auto');

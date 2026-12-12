@@ -39,7 +39,9 @@ login, and anything you add is lost when the server restarts. A banner in the ap
       withdrawals, month-end stock counts)
    10. `supabase/migrations/20261123000000_customer_prices.sql` (each customer's own sale rate and cost price)
    11. `supabase/migrations/20261124000000_sale_cost.sql` (the cost saved with each sale)
-   12. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   12. `supabase/migrations/20261212000000_return_details.sql` (product, quantity and rate of returns; fills them
+       in for existing returns written like "Quality issue( SI Tech Lam white 83Kg@900)")
+   13. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -87,7 +89,10 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   goods sent back: party, date, amount, reason and, optionally, the sale or purchase they came from. A
   customer return lowers what the customer owes; a vendor return lowers what you owe. Returns appear as
   their own lines in the ledger (with a **Returns** filter) and on statements, but are never counted as
-  payments received or made. **Returns** under Reports lists them date-wise or party-wise, by month or year,
+  payments received or made. A return can name the **product, quantity, unit and rate** (amount = quantity ×
+  rate; picking the sale fills them in): they show in the ledger, statements, the returns report and CSV, are
+  taken off the quantity reports, and profit reverses the margin on exactly those goods. Stored in
+  `payments.return_material`, `return_quantity`, `return_unit` and `return_rate`. **Returns** under Reports lists them date-wise or party-wise, by month or year,
   with CSV export. In the database a return is a `payments` row with `method = 'return'` and the reason in
   `notes`; `customer_summary.returned` totals them, and `payment_received` leaves them out.
 - **Quantity history.** The Report page's **Quantity by customer** (or vendor) table shows, for one material
@@ -132,7 +137,10 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   customer's own cost price, else the cost of their last sale of that product, else the general cost price,
   and shows the margin. It is saved with the sale (`credit_sales.cost_rate`) like the rate, so when prices
   change (500/kg today, 800/kg tomorrow) past sales and past months' profit stay as they were. Profit uses
-  the saved cost first; sales without one use the current cost prices. Statements never show it.
+  the saved cost first. A sale without one uses the customer's own cost price, else the **nearest earlier cost
+  saved with a sale of that product** (costs change by date), else the general cost price, else the nearest
+  later saved cost; the Profit summary PDF marks such costs with *. The form fills in a new sale's cost from the
+  product's latest saved cost when the customer has none of their own. Statements never show it.
 - **Expenses** (`/expenses`): expenses with a category (rent, salaries…), owner **investment** (money put in)
   and owner **withdrawal** (money taken out), by month or year, with CSV export. Investment and withdrawals
   are not income or expenses, so they never change profit.
