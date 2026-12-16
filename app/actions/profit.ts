@@ -53,15 +53,22 @@ export async function deleteBusinessEntryAction(id: string): Promise<Result> {
 }
 
 /** Saves the stock in hand at the end of `month` (YYYY-MM), replacing an earlier count */
-export async function saveStockCountAction(month: string, input: { items: unknown; notes?: string | null }): Promise<Result> {
+export async function saveStockCountAction(month: string, input: { count_date?: string | null; items: unknown; notes?: string | null }): Promise<Result | { success: true; warning: string }> {
   try {
     await requireUser();
     const m = MonthSchema.safeParse(month);
     if (!m.success) return { success: false, error: firstIssue(m.error) };
     const parsed = StockCountSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: firstIssue(parsed.error) };
-    await saveStockCount(m.data, parsed.data);
+    const saved = await saveStockCount(m.data, parsed.data);
     revalidatePath('/', 'layout');
+    if (parsed.data.count_date && !saved.count_date) {
+      return {
+        success: true,
+        warning:
+          'The stock is saved, but not the stock taking date: the database needs an update. Run supabase/migrations/20261217000000_stock_taking_date.sql in the Supabase SQL Editor, then save again.',
+      };
+    }
     return { success: true };
   } catch (err) {
     return failure(err, 'Failed to save the stock count');

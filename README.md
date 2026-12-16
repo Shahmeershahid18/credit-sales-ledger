@@ -42,7 +42,8 @@ login, and anything you add is lost when the server restarts. A banner in the ap
    12. `supabase/migrations/20261212000000_return_details.sql` (product, quantity and rate of returns; fills them
        in for existing returns written like "Quality issue( SI Tech Lam white 83Kg@900)")
    13. `supabase/migrations/20261213000000_return_cost.sql` (the cost of the goods, saved with a customer return)
-   14. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   14. `supabase/migrations/20261217000000_stock_taking_date.sql` (the stock taking date of a month-end count)
+   15. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -126,9 +127,12 @@ login, and anything you add is lost when the server restarts. A banner in the ap
     The Profit page, the customer-wise margin and the profit summary PDF use the same rules, so their
     estimates agree: a return takes back the margin on exactly the goods returned (product and quantity),
     else the linked sale's margin share, else the customer's margin share that month.
-- **Stock** (`/stock`): at the end of each month enter the raw material and finished goods in hand
-  (item, quantity, unit, rate). That is the month's closing stock and the next month's opening stock. A new
-  count copies the items and rates of the last one.
+- **Stock** (`/stock`): at the end of each month enter the stock in hand (item, physical stock, unit,
+  rate) in five categories: raw material, semi-finished goods (WIP), finished goods, packing material and
+  waste / rejected. A line's category can be changed. The total of all five is the month's closing stock and
+  the next month's opening stock. A new count copies the items and rates of the last one.
+- **Stock sheet PDF** (on a saved count, `/stock/2026-11/pdf`): the Stock Taking & Evaluation sheet, with every
+  line by category, the stock taking date and the total stock value.
 - **Profit summary PDF** (button on the Profit page, `/profit/pdf?month=2026-11`): month-wise profit summary with
   one table per customer (each sale: date, quantity, rate, cost, margin and profit per unit and in total), the
   customer returns with the profit they reverse (the margin on the returned goods), and an overall summary:
@@ -153,7 +157,7 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   and owner **withdrawal** (money taken out), by month or year, with CSV export. Investment and withdrawals
   are not income or expenses, so they never change profit.
 - In the database: `materials.cost_price`, `business_entries` (`kind` expense / investment / withdrawal) and
-  `stock_counts` (one per month, lines in `items`). The calculation is in `lib/profit.ts`.
+  `stock_counts` (one per month: `count_date`, and the lines with their category (`kind`) in `items`). The calculation is in `lib/profit.ts`.
 
 ## Users and roles
 

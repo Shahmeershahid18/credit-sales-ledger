@@ -23,6 +23,7 @@ import {
   buildQuantityHistory,
 } from './store';
 import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
+import { toStockKind } from './stock';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -847,7 +848,7 @@ export async function getCustomerSaleOptions(customerId: string, kind: ContactKi
 type MaterialRow = Database['public']['Tables']['materials']['Row'];
 type MaterialInput = { name: string; unit: string; rate: number | null; purchase_rate: number | null };
 
-const LATEST_MIGRATION = 'supabase/migrations/20261213000000_return_cost.sql';
+const LATEST_MIGRATION = 'supabase/migrations/20261217000000_stock_taking_date.sql';
 
 /**
  * True when a PostgREST error means a table or column from a newer migration is missing
@@ -1783,7 +1784,7 @@ export type BusinessEntryInput = {
   category: string | null;
   notes: string | null;
 };
-export type StockCountInput = { items: Omit<StockItem, 'amount'>[]; notes: string | null };
+export type StockCountInput = { count_date: string | null; items: Omit<StockItem, 'amount'>[]; notes: string | null };
 
 const toEntryKind = (v: string): BusinessEntryKind => (v === 'investment' || v === 'withdrawal' ? v : 'expense');
 const monthStart = (month: string) => `${month}-01`;
@@ -1808,7 +1809,7 @@ function toStockItems(value: Json): StockItem[] {
     const rate = num(x.rate as number | string | null);
     return [
       {
-        kind: x.kind === 'finished' ? 'finished' : 'raw',
+        kind: toStockKind(x.kind),
         name: String(x.name ?? ''),
         quantity,
         unit: String(x.unit ?? ''),
@@ -1823,6 +1824,7 @@ function toStockCount(r: StockCountRow): StockCount {
   return {
     id: r.id,
     month: r.month.slice(0, 7),
+    count_date: r.count_date ?? null,
     items: toStockItems(r.items),
     total: num(r.total),
     notes: r.notes,
@@ -2288,25 +2290,32 @@ export async function getStockCount(month: string): Promise<StockCount | null> {
   return data ? toStockCount(data) : null;
 }
 
-/** Saves (or replaces) the stock count at the end of `month` */
+/**
+ * Saves (or replaces) the stock count at the end of `month`. Before the stock-taking-date
+ * migration has run, everything but the date is saved (count_date comes back null).
+ */
 export async function saveStockCount(month: string, input: StockCountInput): Promise<StockCount> {
   const { items, total } = stockValues(input);
+  const { count_date, notes } = input;
   const updated_at = new Date().toISOString();
   const ctx = await getCtx();
   if (!ctx) {
     const list = getDemoData().stockCounts;
     const existing = list.find((c) => c.month === month);
-    if (existing) return Object.assign(existing, { items, total, notes: input.notes, updated_at });
-    const count: StockCount = { id: newDemoId('stk'), month, items, total, notes: input.notes, updated_at };
+    if (existing) return Object.assign(existing, { count_date, items, total, notes, updated_at });
+    const count: StockCount = { id: newDemoId('stk'), month, count_date, items, total, notes, updated_at };
     list.push(count);
     return count;
   }
-  const { data, error } = await ctx.db
-    .from('stock_counts')
-    .upsert({ owner_id: ctx.ownerId, month: monthStart(month), items, total, notes: input.notes, updated_at }, { onConflict: 'owner_id,month' })
-    .select()
-    .single();
-  if (error) throw schemaError(error);
+  const save = (date: { count_date?: string | null }) =>
+    ctx.db
+      .from('stock_counts')
+      .upsert({ owner_id: ctx.ownerId, month: monthStart(month), ...date, items, total, notes, updated_at }, { onConflict: 'owner_id,month' })
+      .select()
+      .single();
+  let { data, error } = await save({ count_date });
+  if (error && isMissingSchema(error)) ({ data, error } = await save({}));
+  if (error || !data) throw schemaError(error ?? { message: 'The stock count was not saved.' });
   return toStockCount(data);
 }
 

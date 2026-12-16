@@ -304,6 +304,7 @@ export type Database = {
           id: string;
           owner_id: string;
           month: string;
+          count_date: string | null;
           items: Json;
           total: number;
           notes: string | null;
@@ -314,6 +315,7 @@ export type Database = {
           id?: string;
           owner_id?: string;
           month: string;
+          count_date?: string | null;
           items?: Json;
           total: number;
           notes?: string | null;
@@ -324,6 +326,7 @@ export type Database = {
           id?: string;
           owner_id?: string;
           month?: string;
+          count_date?: string | null;
           items?: Json;
           total?: number;
           notes?: string | null;

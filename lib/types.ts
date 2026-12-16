@@ -123,9 +123,9 @@ export type BusinessEntry = {
   created_at: string;
 };
 
-/** One line of a stock count: raw material or finished goods in hand */
+/** One line of a stock count. wip: semi-finished goods; the categories are described in lib/stock.ts */
 export type StockItem = {
-  kind: 'raw' | 'finished';
+  kind: 'raw' | 'wip' | 'finished' | 'packing' | 'rejected';
   name: string;
   quantity: number;
   unit: string;
@@ -137,6 +137,7 @@ export type StockItem = {
 export type StockCount = {
   id: string;
   month: string; // YYYY-MM
+  count_date: string | null; // the day it was counted (stock taking date)
   items: StockItem[];
   total: number;
   notes: string | null;

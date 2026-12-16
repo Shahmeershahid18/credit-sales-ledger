@@ -3,16 +3,16 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getStockCounts } from '@/lib/queries';
 import { formatDate, formatMonth, formatRs, getCurrentMonthStr, getTodayDateStr, monthRange, shiftMonth } from '@/lib/format';
-import { StockCount } from '@/lib/types';
+import { STOCK_CATEGORIES, categoryValue } from '@/lib/stock';
 import { PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { ClipboardList, Pencil, Plus, Tags } from 'lucide-react';
+import { ClipboardList, FileDown, Pencil, Plus, Tags } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Stock' };
 
 const SHOWN_MONTHS = 12;
 
-const valueOf = (c: StockCount, kind: 'raw' | 'finished') => c.items.filter((i) => i.kind === kind).reduce((s, i) => s + i.amount, 0);
+const GRID = 'lg:grid-cols-[1.3fr_repeat(5,1fr)_1.1fr_4.5rem]';
 
 /** Month-end stock counts: the closing stock of each month, used for the exact profit */
 export default async function StockPage() {
@@ -52,8 +52,8 @@ export default async function StockPage() {
           How stock gives the exact profit
         </h2>
         <p>
-          At the end of each month, count the raw material and finished goods you have and enter them here. The cost of what you
-          sold that month is then <span className="font-medium text-zinc-900">opening stock + purchases − closing stock</span>,
+          At the end of each month, count what you have in each category (raw material, semi-finished goods, finished goods, packing
+          material and waste / rejected) and enter it here. The cost of what you sold that month is then <span className="font-medium text-zinc-900">opening stock + purchases − closing stock</span>,
           which includes waste, labour in stock and every rate change.
         </p>
         <p>
@@ -68,12 +68,14 @@ export default async function StockPage() {
       </section>
 
       <section className={`${cardClass} overflow-hidden`}>
-        <div className="hidden md:grid grid-cols-[1.4fr_1fr_1fr_1fr_1fr_2.5rem] gap-3 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-xs font-medium text-zinc-500">
+        <div className={`hidden lg:grid ${GRID} gap-3 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-xs font-medium text-zinc-500`}>
           <span>End of month</span>
-          <span className="text-right">Raw material</span>
-          <span className="text-right">Finished goods</span>
+          {STOCK_CATEGORIES.map((k) => (
+            <span key={k.kind} className="text-right">
+              {k.label}
+            </span>
+          ))}
           <span className="text-right">Closing stock</span>
-          <span className="text-right">Change</span>
           <span />
         </div>
         <ul className="divide-y divide-zinc-100">
@@ -82,31 +84,51 @@ export default async function StockPage() {
             const prev = byMonth.get(shiftMonth(m, -1));
             const change = c && prev ? c.total - prev.total : null;
             return (
-              <li key={m} className="px-4 py-3 md:grid md:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_2.5rem] md:gap-3 md:items-center flex items-center gap-3">
-                <div className="min-w-0 flex-1 md:flex-none">
+              <li key={m} className={`px-4 py-3 flex lg:grid ${GRID} items-center gap-3`}>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-zinc-900">{formatMonth(m)}</p>
                   <p className="text-xs text-zinc-500">
-                    {c ? `${c.items.length} ${c.items.length === 1 ? 'line' : 'lines'} · saved ${formatDate(c.updated_at.slice(0, 10))}` : m === thisMonth ? 'Month in progress' : 'Not counted'}
+                    {c ? `${c.items.length} ${c.items.length === 1 ? 'line' : 'lines'} · ${c.count_date ? `counted ${formatDate(c.count_date)}` : `saved ${formatDate(c.updated_at.slice(0, 10))}`}` : m === thisMonth ? 'Month in progress' : 'Not counted'}
                   </p>
                 </div>
                 {c ? (
                   <>
-                    <span className="hidden md:block text-right text-sm tabular-nums text-zinc-700">{formatRs(valueOf(c, 'raw'))}</span>
-                    <span className="hidden md:block text-right text-sm tabular-nums text-zinc-700">{formatRs(valueOf(c, 'finished'))}</span>
-                    <span className="text-right text-sm font-semibold tabular-nums text-zinc-900">{formatRs(c.total)}</span>
-                    <span className={`hidden md:block text-right text-xs tabular-nums ${change === null ? 'text-zinc-300' : change >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {change === null ? '—' : `${change >= 0 ? '▲ +' : '▼ −'}${formatRs(Math.abs(change))}`}
+                    {STOCK_CATEGORIES.map((k) => {
+                      const v = categoryValue(c.items, k.kind);
+                      return (
+                        <span key={k.kind} className={`hidden lg:block text-right text-sm tabular-nums ${v ? 'text-zinc-700' : 'text-zinc-300'}`}>
+                          {v ? formatRs(v) : '—'}
+                        </span>
+                      );
+                    })}
+                    <span className="text-right text-sm font-semibold tabular-nums text-zinc-900">
+                      {formatRs(c.total)}
+                      {change !== null && (
+                        <span className={`block text-xs font-normal ${change >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                          {`${change >= 0 ? '▲ +' : '▼ −'}${formatRs(Math.abs(change))}`}
+                        </span>
+                      )}
                     </span>
-                    <Link
-                      href={`/stock/${m}`}
-                      aria-label={`Edit the stock count for ${formatMonth(m)}`}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 justify-self-end"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </Link>
+                    <div className="flex justify-end">
+                      <a
+                        href={`/stock/${m}/pdf`}
+                        aria-label={`Download the stock sheet PDF for ${formatMonth(m)}`}
+                        title="Stock sheet PDF"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
+                      >
+                        <FileDown className="w-4 h-4" />
+                      </a>
+                      <Link
+                        href={`/stock/${m}`}
+                        aria-label={`Edit the stock count for ${formatMonth(m)}`}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </Link>
+                    </div>
                   </>
                 ) : (
-                  <Link href={`/stock/${m}`} className="md:col-start-4 md:col-span-3 justify-self-end text-sm font-medium text-emerald-700 hover:text-emerald-800 whitespace-nowrap">
+                  <Link href={`/stock/${m}`} className="lg:col-start-7 lg:col-span-2 justify-self-end text-sm font-medium text-emerald-700 hover:text-emerald-800 whitespace-nowrap">
                     Enter stock
                   </Link>
                 )}

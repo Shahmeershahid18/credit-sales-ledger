@@ -131,10 +131,15 @@ export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Please c
 
 /** The stock in hand at the end of a month, line by line */
 export const StockCountSchema = z.object({
+  count_date: z
+    .string()
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v === null || isValidDateStr(v), 'Please enter a valid stock taking date'),
   items: z
     .array(
       z.object({
-        kind: z.enum(['raw', 'finished']),
+        kind: z.enum(['raw', 'wip', 'finished', 'packing', 'rejected']),
         name: z.string().trim().min(1, 'Every stock line needs an item name').max(80, 'An item name is too long'),
         quantity: z.coerce.number().min(0, 'Quantity cannot be negative'),
         unit: z.string().trim().max(20).default(''),

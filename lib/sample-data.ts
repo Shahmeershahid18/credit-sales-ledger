@@ -163,18 +163,22 @@ export function createSampleData(): {
   entry('withdrawal', dayOf(months[2], 28), 40000, null, 'Household');
 
   // Month-end stock counts for the three months before this one; this month is not counted yet
-  const ITEMS: Omit<StockItem, 'quantity' | 'amount'>[] = [
-    { kind: 'raw', name: 'Steel billets', unit: 'ton', rate: 135000 },
-    { kind: 'raw', name: 'Cement (loose)', unit: 'bag', rate: 1250 },
-    { kind: 'finished', name: 'Steel Rebars (Grade 60)', unit: 'ton', rate: 138000 },
-    { kind: 'finished', name: 'DG Cement Bags', unit: 'bag', rate: 1350 },
+  const ITEMS: (Omit<StockItem, 'quantity' | 'amount'> & { share: number })[] = [
+    { kind: 'raw', name: 'Steel billets', unit: 'ton', rate: 135000, share: 0.25 },
+    { kind: 'raw', name: 'Cement (loose)', unit: 'bag', rate: 1250, share: 0.2 },
+    { kind: 'wip', name: 'Rebars being cut', unit: 'kg', rate: 137, share: 0.05 },
+    { kind: 'finished', name: 'Steel Rebars (Grade 60)', unit: 'ton', rate: 138000, share: 0.25 },
+    { kind: 'finished', name: 'DG Cement Bags', unit: 'bag', rate: 1350, share: 0.22 },
+    { kind: 'packing', name: 'Empty bags', unit: 'pcs', rate: 25, share: 0.02 },
+    { kind: 'rejected', name: 'Damaged cement', unit: 'bag', rate: 300, share: 0.01 },
   ];
   const countOf = (month: string, value: number): StockCount => {
-    const items = ITEMS.map((i) => {
-      const quantity = i.unit === 'ton' ? Math.round((value / 4 / i.rate) * 10) / 10 : Math.round(value / 4 / i.rate);
+    const items = ITEMS.map(({ share, ...i }) => {
+      const units = (value * share) / i.rate;
+      const quantity = i.unit === 'ton' ? Math.round(units * 10) / 10 : Math.round(units);
       return { ...i, quantity, amount: quantity * i.rate };
     });
-    return { id: `stk-${month}`, month, items, total: stockTotal(items), notes: null, updated_at: `${dayOf(month, 28)}T18:00:00.000Z` };
+    return { id: `stk-${month}`, month, count_date: dayOf(month, 28), items, total: stockTotal(items), notes: null, updated_at: `${dayOf(month, 28)}T18:00:00.000Z` };
   };
   const monthTotal = (month: string, kind: CreditSale['kind']) =>
     sales.filter((s) => s.kind === kind && s.sale_date.startsWith(month)).reduce((t, s) => t + s.amount, 0);
