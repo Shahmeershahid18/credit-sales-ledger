@@ -199,3 +199,22 @@ export const CustomerPricesSchema = z
     })
   )
   .max(500, 'Too many prices');
+
+// Push services of Chrome and Android, Safari, Firefox, and Edge on Windows. The server posts
+// to this address, so it must be one of theirs.
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/;
+
+function isPushEndpoint(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' && url.port === '' && PUSH_HOSTS.test(url.hostname);
+}
+
+/** A browser's notification subscription, as PushSubscription.toJSON() gives it */
+export const PushSubscriptionSchema = z.object({
+  endpoint: z.string().max(2000).refine(isPushEndpoint, 'Notifications from this browser are not supported.'),
+  keys: z.object({
+    p256dh: z.string().regex(/^[\w-]{80,100}=*$/, 'The browser sent an invalid notification key.'),
+    auth: z.string().regex(/^[\w-]{16,32}=*$/, 'The browser sent an invalid notification key.'),
+  }),
+});

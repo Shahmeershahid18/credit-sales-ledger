@@ -16,7 +16,7 @@ export default async function UsersPage() {
   if (auth.mode === 'demo') {
     return (
       <div className="space-y-6">
-        <PageHeader title="Users" />
+        <PageHeader title="Users" appBackHref="/more" />
         <div className={`${cardClass} p-5 sm:p-6 text-sm text-zinc-600`}>
           User accounts are available once Supabase is connected. The app is running in demo mode.
         </div>

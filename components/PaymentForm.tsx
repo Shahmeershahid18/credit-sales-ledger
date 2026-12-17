@@ -7,6 +7,7 @@ import { addPaymentAction, getCustomerSalesAction, updatePaymentAction } from '@
 import { Payment, PaymentMethod, SaleOption } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { Field, FormError, Segmented, inputClass } from './ui';
+import { actionFailed } from '@/lib/action-failed';
 import { FormFooter, NoContactsYet } from './SaleForm';
 import { Select, SelectOption } from './Select';
 
@@ -105,7 +106,7 @@ export function PaymentForm({ kind, customers, preselectedCustomerId, initialSal
     if (saleId) formData.append('sale_id', saleId);
     if (notes.trim()) formData.append('notes', notes);
 
-    const result = entry ? await updatePaymentAction(entry.id, formData) : await addPaymentAction(formData);
+    const result = entry ? await updatePaymentAction(entry.id, formData).catch(actionFailed) : await addPaymentAction(formData).catch(actionFailed);
 
     if (result.success) {
       router.push(`${terms.base}/${customerId}`);

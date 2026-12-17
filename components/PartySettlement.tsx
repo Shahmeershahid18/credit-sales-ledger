@@ -6,6 +6,7 @@ import { ArrowLeftRight, Check, Loader2 } from 'lucide-react';
 import { PartySide } from '@/lib/types';
 import { formatRs, getTodayDateStr } from '@/lib/format';
 import { settlePartyAction } from '@/app/actions/parties';
+import { actionFailed } from '@/lib/action-failed';
 import { Field, FormError, buttonClass, cardClass, inputClass } from './ui';
 
 interface PartySettlementProps {
@@ -38,7 +39,7 @@ export function PartySettlement({ partyId, customer, vendor, net, settleable }: 
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const result = await settlePartyAction(partyId, { amount, date, notes });
+    const result = await settlePartyAction(partyId, { amount, date, notes }).catch(actionFailed);
     setBusy(false);
     if (!result.success) return setError(result.error);
     setOpen(false);

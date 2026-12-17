@@ -84,6 +84,8 @@ export function UsersManager({ users: initialUsers, currentUserId, viewingId, ca
     <div className="space-y-6">
       <PageHeader
         title="Users"
+        appDescription={`${users.length} ${users.length === 1 ? 'account' : 'accounts'}`}
+        appBackHref="/more"
         description={`${users.length} ${users.length === 1 ? 'account' : 'accounts'} · ${admins} ${admins === 1 ? 'admin' : 'admins'} · every user has a separate ledger`}
         actions={
           canManage && !adding ? (

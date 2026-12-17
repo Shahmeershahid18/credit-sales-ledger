@@ -11,8 +11,8 @@ import { StatCard } from '@/components/StatCard';
 import { LedgerTable } from '@/components/LedgerTable';
 import { PartyQuantityHistory } from '@/components/PartyQuantityHistory';
 import { PartySettlement } from '@/components/PartySettlement';
-import { WhatsAppButton } from '@/components/WhatsAppButton';
-import { PageHeader, buttonClass } from '@/components/ui';
+import { WhatsAppButton, reminderUrl } from '@/components/WhatsAppButton';
+import { ActionTile, PageHeader, buttonClass, cardClass } from '@/components/ui';
 import {
   Plus,
   ArrowDownLeft,
@@ -29,6 +29,7 @@ import {
   ShoppingCart,
   Undo2,
   Tags,
+  MessageCircle,
 } from 'lucide-react';
 
 export async function contactMetadata(kind: ContactKind, id: string): Promise<Metadata> {
@@ -61,6 +62,9 @@ export async function ContactLedgerView({ kind, id }: { kind: ContactKind; id: s
     <div className="space-y-6">
       <PageHeader
         backHref={terms.base}
+        appTitle={contact.name}
+        appDescription={contact.phone ?? (both ? 'Customer and vendor' : terms.One)}
+        appActions={null}
         title={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {contact.name}
@@ -150,6 +154,34 @@ export async function ContactLedgerView({ kind, id }: { kind: ContactKind; id: s
           </>
         }
       />
+
+      {/* Phones: what you can do with this party */}
+      <nav aria-label="Actions" className={`${cardClass} lg:hidden p-2 grid grid-cols-4 gap-y-1`}>
+        {contact.is_customer && (
+          <>
+            <ActionTile href={`${customerHref}/sale/new`} icon={<Plus className="w-5 h-5" />} label="Sale" tone="primary" />
+            <ActionTile href={`${customerHref}/payment/new`} icon={<ArrowDownLeft className="w-5 h-5" />} label="Receive" tone="success" />
+            <ActionTile href={`${customerHref}/return/new`} icon={<Undo2 className="w-5 h-5" />} label={both ? 'Customer return' : 'Return'} />
+          </>
+        )}
+        {contact.is_vendor && (
+          <>
+            <ActionTile href={`${vendorHref}/purchase/new`} icon={<ShoppingCart className="w-5 h-5" />} label="Purchase" tone={both ? 'default' : 'primary'} />
+            <ActionTile href={`${vendorHref}/payment/new`} icon={<ArrowUpRight className="w-5 h-5" />} label="Pay" tone={both ? 'default' : 'success'} />
+            <ActionTile href={`${vendorHref}/return/new`} icon={<Undo2 className="w-5 h-5" />} label={both ? 'Vendor return' : 'Return'} />
+          </>
+        )}
+        <ActionTile href={`${href}/statement`} icon={<FileText className="w-5 h-5" />} label="Statement" />
+        {contact.is_customer && reminderAmount > 0 && (
+          <ActionTile
+            href={reminderUrl({ customerName: contact.name, phone: contact.phone, outstanding: reminderAmount, dueDate: ledger.customer.nextDueDate })}
+            icon={<MessageCircle className="w-5 h-5 text-emerald-600" />}
+            label="Reminder"
+          />
+        )}
+        {contact.is_customer && <ActionTile href={`${customerHref}/prices`} icon={<Tags className="w-5 h-5" />} label="Prices" />}
+        <ActionTile href={`${href}/edit`} icon={<Pencil className="w-5 h-5" />} label="Edit" />
+      </nav>
 
       {both ? (
         <>

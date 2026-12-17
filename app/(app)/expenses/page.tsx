@@ -72,6 +72,8 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
     <div className="space-y-6">
       <PageHeader
         title="Expenses and capital"
+        appDescription={periodName}
+        appBackHref="/more"
         description={`Running costs, and money you put in or took out · ${periodName}`}
         actions={
           <>

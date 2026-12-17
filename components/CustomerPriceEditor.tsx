@@ -6,6 +6,7 @@ import { Check, Loader2 } from 'lucide-react';
 import { CustomerPriceRow, Material } from '@/lib/types';
 import { formatDate, formatQuantity, formatRs } from '@/lib/format';
 import { saveCustomerPricesAction } from '@/app/actions/profit';
+import { actionFailed } from '@/lib/action-failed';
 import { FormError, buttonClass, inputClass } from './ui';
 import { Select } from './Select';
 
@@ -82,7 +83,7 @@ export function CustomerPriceEditor({ customerId, customerName, rows: initialRow
     const result = await saveCustomerPricesAction(
       customerId,
       dirty.map((r) => ({ material: r.material, unit: r.unit, sale_rate: parse(values[r.key].sale), cost_price: parse(values[r.key].cost) }))
-    );
+    ).catch(actionFailed);
     setBusy(false);
     if (!result.success) return setError(result.error);
     setSaved(values);

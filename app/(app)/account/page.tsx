@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { ChevronRight, LogOut, UserCog } from 'lucide-react';
 import { getAuthState } from '@/lib/auth';
 import { displayName, formatDate } from '@/lib/format';
-import { signOutAction } from '@/app/actions/auth';
+import { SignOutForm } from '@/components/SignOutForm';
 import { ChangePasswordForm } from '@/components/ChangePasswordForm';
 import { PageHeader, buttonClass, cardClass } from '@/components/ui';
 
@@ -17,7 +17,7 @@ export default async function AccountPage() {
   if (auth.mode !== 'live') {
     return (
       <div className="max-w-2xl mx-auto space-y-6">
-        <PageHeader title="Account" />
+        <PageHeader title="Account" appBackHref="/more" />
         <div className={`${cardClass} p-5 sm:p-6 text-sm text-zinc-600`}>
           Accounts and passwords are available once Supabase is connected. The app is running in demo mode.
         </div>
@@ -30,7 +30,7 @@ export default async function AccountPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <PageHeader title="Account" description="Your sign-in details and password" />
+      <PageHeader title="Account" description="Your sign-in details and password" appBackHref="/more" />
 
       <section className={`${cardClass} p-5 sm:p-6`}>
         <div className="flex items-center gap-4">
@@ -69,12 +69,12 @@ export default async function AccountPage() {
         <ChangePasswordForm />
       </section>
 
-      <form action={signOutAction}>
+      <SignOutForm>
         <button type="submit" className={buttonClass('secondary', 'w-full h-10 sm:w-auto')}>
           <LogOut className="w-4 h-4" />
           Sign out
         </button>
-      </form>
+      </SignOutForm>
     </div>
   );
 }

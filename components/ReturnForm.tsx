@@ -9,6 +9,7 @@ import { Payment, SaleOption } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { Field, FormError, inputClass } from './ui';
 import { FormFooter, NoContactsYet } from './SaleForm';
+import { actionFailed } from '@/lib/action-failed';
 import { Select, SelectOption } from './Select';
 import type { PaymentCustomerOption } from './PaymentForm';
 
@@ -163,7 +164,7 @@ export function ReturnForm({ kind, customers, preselectedCustomerId, initialSale
       if (withCost && parsedCost !== null) formData.append('cost_rate', String(parsedCost));
     }
 
-    const result = entry ? await updateReturnAction(entry.id, formData) : await addReturnAction(formData);
+    const result = entry ? await updateReturnAction(entry.id, formData).catch(actionFailed) : await addReturnAction(formData).catch(actionFailed);
     if (result.success) {
       router.push(`${terms.base}/${customerId}`);
       router.refresh();

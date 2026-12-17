@@ -37,3 +37,191 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* ---------------------------------------------------------------------------
+   Phones: look and feel of an app (below the lg breakpoint, where the tabs show)
+   --------------------------------------------------------------------------- */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+button,
+label,
+select {
+  touch-action: manipulation;
+}
+
+@media (max-width: 1023.98px) {
+  /* PullToRefresh.tsx refreshes the figures; the browser's own pull reloads the whole page */
+  html {
+    overscroll-behavior-y: contain;
+  }
+
+  /* iPhones zoom the page in on any field with smaller text */
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  input::placeholder {
+    font-size: 14px;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* The title bar spans the screen, whatever the page's own width and padding */
+  .app-bar {
+    margin-inline: calc(50% - 50vw);
+  }
+
+  /* Room at the end of a form for its fixed save bar */
+  form:has(> .form-footer) {
+    padding-bottom: 1rem;
+  }
+}
+
+/* The + sheet slides up over a dimmed page */
+.app-sheet {
+  translate: 0 100%;
+  transition:
+    translate 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    overlay 260ms allow-discrete,
+    display 260ms allow-discrete;
+}
+.app-sheet::backdrop {
+  background: rgb(0 0 0 / 0);
+  transition:
+    background 260ms,
+    overlay 260ms allow-discrete,
+    display 260ms allow-discrete;
+}
+.app-sheet[open] {
+  translate: 0 0;
+}
+.app-sheet[open]::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+@starting-style {
+  .app-sheet[open] {
+    translate: 0 100%;
+  }
+  .app-sheet[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+  }
+}
+
+/* Pages slide in from the right, and back from the left (PageTransition.tsx) */
+.app-tabs {
+  view-transition-name: app-tabs;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(app-tabs) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(app-tabs) {
+  display: none;
+}
+::view-transition-new(app-tabs) {
+  animation: none;
+}
+::view-transition-old(.nav-forward),
+::view-transition-old(.nav-back) {
+  animation: page-fade 120ms ease-in both reverse;
+}
+::view-transition-new(.nav-forward) {
+  --from: 48px;
+  animation:
+    page-fade 180ms ease-out 60ms both,
+    page-slide 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+::view-transition-new(.nav-back) {
+  --from: -48px;
+  animation:
+    page-fade 180ms ease-out 60ms both,
+    page-slide 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes page-slide {
+  from {
+    translate: var(--from);
+  }
+}
+
+/* No sliding on computers, or for people who turned motion off */
+@media (min-width: 1024px), (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .app-sheet,
+  .app-sheet::backdrop {
+    transition: none;
+  }
+}
+
+/* The opening screen of the installed app (SplashScreen.tsx). It never blocks a tap. */
+.splash {
+  display: none;
+}
+@media screen and (max-width: 640px) and (orientation: portrait) {
+  [data-splash] .splash {
+    display: block;
+    position: fixed;
+    z-index: 100;
+    inset-inline: 0;
+    /* Measured from the bottom, so it lines up with the iPhone's image under the status bar */
+    bottom: 0;
+    height: max(100%, var(--screen-h, 100%));
+    pointer-events: none;
+    background: #065f46;
+    animation: splash-out 320ms ease-in 450ms both;
+  }
+  [data-splash] .splash-logo {
+    transform-origin: 195px 290px;
+    animation: splash-logo-out 320ms ease-in 450ms both;
+  }
+  /* Android shows only the icon first, so the ledger page rises into view */
+  [data-splash='on'] .splash {
+    animation-delay: 900ms;
+  }
+  [data-splash='on'] .splash-logo {
+    animation-delay: 900ms;
+  }
+  [data-splash='on'] .splash-sheet {
+    animation: splash-rise 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+@keyframes splash-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes splash-logo-out {
+  to {
+    scale: 1.12;
+  }
+}
+@keyframes splash-rise {
+  from {
+    translate: 0 380px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-splash] .splash-logo,
+  [data-splash] .splash-sheet {
+    animation: none !important;
+  }
+}

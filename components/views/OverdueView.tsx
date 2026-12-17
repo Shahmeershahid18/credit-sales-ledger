@@ -39,6 +39,7 @@ export async function OverdueView({ kind, days }: { kind: ContactKind; days?: st
     <div className="space-y-6">
       <PageHeader
         title={terms.overdueTitle}
+        appBackHref="/more"
         description={kind === 'vendor' ? 'What you owe vendors, by age' : 'Unpaid balances by customer and age'}
       />
 

@@ -11,8 +11,9 @@ import { StatCard } from '@/components/StatCard';
 import { CsvExportButton } from '@/components/CsvExportButton';
 import { MonthlyHistory } from '@/components/MonthlyHistory';
 import { QuantityReport } from '@/components/QuantityReport';
+import { PdfActions } from '@/components/PdfActions';
 import { EmptyState, PageHeader, cardClass } from '@/components/ui';
-import { ShoppingBag, CreditCard, CalendarClock, Wallet, FileBarChart, FileDown, TrendingUp, Undo2 } from 'lucide-react';
+import { ShoppingBag, CreditCard, CalendarClock, Wallet, FileBarChart, TrendingUp, Undo2 } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Report' };
@@ -86,6 +87,7 @@ export default async function ReportPage({ searchParams }: ReportPageProps) {
     <div className="space-y-6">
       <PageHeader
         title="Report"
+        appBackHref="/more"
         description={yearly ? `Year ${reportYear}${reportYear === thisYear ? ' so far' : ''}` : report.formattedMonth}
         actions={
           <>
@@ -94,14 +96,12 @@ export default async function ReportPage({ searchParams }: ReportPageProps) {
             ) : (
               <MonthPicker currentMonth={reportMonth} query={sideQuery} />
             )}
-            {/* A plain link: the browser downloads the file the route sends */}
-            <a
+            <PdfActions
               href={`/reports/pdf?${reportQuery(params)}`}
-              className="h-9 px-3.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 inline-flex items-center gap-2 shadow-xs"
-            >
-              <FileDown className="w-4 h-4" />
-              Download PDF
-            </a>
+              label="Download PDF"
+              title={`${LABELS[kind].tab} report · ${yearly ? reportYear : report.formattedMonth}`}
+              variant="success"
+            />
             <CsvExportButton
               filename={`credit-ledger-${labels.file}-${yearly ? reportYear : reportMonth}`}
               headers={csvHeaders}

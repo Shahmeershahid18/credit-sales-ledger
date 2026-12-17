@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { getMaterials, getStockCount, getStockCounts } from '@/lib/queries';
 import { addDays, formatMonth, getCurrentMonthStr, getTodayDateStr, isValidMonthStr, nextMonthStart, shiftMonth } from '@/lib/format';
 import { StockCountForm } from '@/components/StockCountForm';
-import { PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { FileDown } from 'lucide-react';
+import { PdfActions } from '@/components/PdfActions';
+import { PageHeader, cardClass } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Stock count' };
@@ -30,11 +30,7 @@ export default async function StockCountPage({ params }: { params: Promise<{ mon
         backHref="/stock"
         actions={
           count && (
-            // A plain link: the browser downloads the file the route sends
-            <a href={`/stock/${month}/pdf`} className={buttonClass('secondary')}>
-              <FileDown className="w-4 h-4" />
-              Stock sheet PDF
-            </a>
+            <PdfActions href={`/stock/${month}/pdf`} label="Stock sheet PDF" title={`Stock sheet · ${formatMonth(month)}`} variant="secondary" />
           )
         }
       />

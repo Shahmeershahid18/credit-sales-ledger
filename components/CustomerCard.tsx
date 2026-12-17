@@ -20,7 +20,7 @@ export function CustomerCard({ kind, customer }: CustomerCardProps) {
     customer.outstanding > 0 ? (customer.overdue > 0 ? 'text-rose-700' : 'text-amber-700') : 'text-zinc-900';
 
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 shadow-xs hover:border-zinc-300 transition-colors flex flex-col">
+    <div className="flex bg-white rounded-xl border border-zinc-200 shadow-xs hover:border-zinc-300 transition-colors flex-col">
       <Link href={href} className="p-4 sm:p-5 flex-1 group">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -95,5 +95,42 @@ export function CustomerCard({ kind, customer }: CustomerCardProps) {
         </Link>
       </div>
     </div>
+  );
+}
+
+/** Phones: the same party as one row of a list */
+export function CustomerRow({ kind, customer }: CustomerCardProps) {
+  const terms = SIDES[kind];
+  const both = customer.is_customer && customer.is_vendor;
+  const note =
+    customer.overdue > 0
+      ? { text: `${formatRs(customer.overdue)} overdue`, color: 'text-rose-700' }
+      : customer.outstanding > 0
+      ? { text: customer.next_due_date ? `Due ${formatDate(customer.next_due_date)}` : 'Not yet due', color: 'text-zinc-500' }
+      : customer.advance > 0
+      ? { text: `Advance ${formatRs(customer.advance)}`, color: 'text-emerald-700' }
+      : { text: 'Paid', color: 'text-emerald-700' };
+  const about = [both ? `Also ${kind === 'vendor' ? 'customer' : 'vendor'}` : '', customer.phone ?? ''].filter(Boolean).join(' · ');
+
+  return (
+    <li>
+      <Link
+        href={`${terms.base}/${customer.customer_id}`}
+        transitionTypes={['nav-forward']}
+        className="min-h-16 px-4 py-2.5 flex items-center gap-3 active:bg-zinc-50"
+      >
+        <span className="w-10 h-10 shrink-0 rounded-full bg-emerald-50 text-emerald-800 font-semibold flex items-center justify-center" aria-hidden="true">
+          {(customer.name.trim()[0] ?? '?').toUpperCase()}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium text-zinc-900 truncate">{customer.name}</span>
+          <span className="block text-xs text-zinc-500 truncate">{about || terms.One}</span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block text-[15px] font-semibold tabular-nums text-zinc-900">{formatRs(customer.outstanding)}</span>
+          <span className={`block text-xs tabular-nums ${note.color}`}>{note.text}</span>
+        </span>
+      </Link>
+    </li>
   );
 }

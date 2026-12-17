@@ -2,8 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import { getCustomerCards } from '@/lib/queries';
 import { ContactKind, SIDES } from '@/lib/contacts';
-import { CustomerCard } from '@/components/CustomerCard';
-import { EmptyState, PageHeader, buttonClass, cardClass } from '@/components/ui';
+import { CustomerCard, CustomerRow } from '@/components/CustomerCard';
+import { EmptyState, PageHeader, appBarButton, buttonClass, cardClass } from '@/components/ui';
 import { CalendarClock, UserPlus, Search, Users } from 'lucide-react';
 
 const FILTERS = [
@@ -43,6 +43,12 @@ export async function ContactsView({ kind, q, status }: { kind: ContactKind; q?:
     <div className="space-y-6">
       <PageHeader
         title={terms.Many}
+        appActions={null}
+        appAction={
+          <Link href={`${terms.base}/new`} transitionTypes={['nav-forward']} aria-label={`New ${terms.one}`} className={appBarButton}>
+            <UserPlus className="w-5 h-5" />
+          </Link>
+        }
         description={`${counts.all} ${counts.all === 1 ? 'account' : 'accounts'}`}
         actions={
           <>
@@ -125,11 +131,18 @@ export async function ContactsView({ kind, q, status }: { kind: ContactKind; q?:
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((c) => (
-            <CustomerCard key={c.customer_id} kind={kind} customer={c} />
-          ))}
-        </div>
+        <>
+          <ul className={`${cardClass} md:hidden overflow-hidden divide-y divide-zinc-100`}>
+            {filtered.map((c) => (
+              <CustomerRow key={c.customer_id} kind={kind} customer={c} />
+            ))}
+          </ul>
+          <div className="hidden md:grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filtered.map((c) => (
+              <CustomerCard key={c.customer_id} kind={kind} customer={c} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

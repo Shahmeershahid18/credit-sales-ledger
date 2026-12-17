@@ -7,6 +7,7 @@ import { Material, StockCount, StockItem } from '@/lib/types';
 import { formatMonth, formatRs, shiftMonth } from '@/lib/format';
 import { STOCK_CATEGORIES, type StockKind as Kind } from '@/lib/stock';
 import { deleteStockCountAction, saveStockCountAction } from '@/app/actions/profit';
+import { actionFailed } from '@/lib/action-failed';
 import { Field, FormError, buttonClass, inputClass } from './ui';
 import { FormFooter } from './SaleForm';
 
@@ -88,7 +89,7 @@ export function StockCountForm({ month, count, template, templateMonth, defaultD
       count_date: countDate,
       items: filled.map((r) => ({ kind: r.kind, name: r.name, quantity: Number(r.quantity) || 0, unit: r.unit, rate: Number(r.rate) || 0 })),
       notes,
-    });
+    }).catch(actionFailed);
     if (!result.success) {
       setBusy(null);
       return setError(result.error);
@@ -105,7 +106,7 @@ export function StockCountForm({ month, count, template, templateMonth, defaultD
     if (!window.confirm(`Delete the stock count for ${formatMonth(month)}? Profit for ${formatMonth(month)} and ${formatMonth(shiftMonth(month, 1))} goes back to the cost-price estimate.`)) return;
     setBusy('delete');
     setError(null);
-    const result = await deleteStockCountAction(month);
+    const result = await deleteStockCountAction(month).catch(actionFailed);
     if (!result.success) {
       setBusy(null);
       return setError(result.error);
@@ -213,7 +214,7 @@ export function StockCountForm({ month, count, template, templateMonth, defaultD
                       placeholder="Rate"
                       value={r.rate}
                       onChange={(e) => update(r.key, { rate: e.target.value })}
-                      className={`${inputClass} h-9`}
+                      className={`${inputClass} h-9 col-span-2 sm:col-span-1`}
                     />
                     <select
                       aria-label={`Category of ${r.name || 'this line'}`}

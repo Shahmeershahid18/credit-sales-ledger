@@ -2,7 +2,6 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { FileDown } from 'lucide-react';
 import { getAuthState } from '@/lib/auth';
 import { getCustomerById, getPartyLedger } from '@/lib/queries';
 import { buildPartyStatement } from '@/lib/store';
@@ -10,6 +9,7 @@ import { ContactKind, SIDES } from '@/lib/contacts';
 import { balanceLabel, initials, formatBalance, formatDate, formatRs, getTodayDateStr } from '@/lib/format';
 import { statementDetails, statementPresets, statementQuery, statementRange } from '@/lib/statement';
 import { LogoMark } from '@/components/Logo';
+import { PdfActions } from '@/components/PdfActions';
 import { PrintButton } from '@/components/PrintButton';
 import { PageHeader, buttonClass, cardClass, inputClass } from '@/components/ui';
 
@@ -35,25 +35,31 @@ export async function StatementView({ kind, id, from, to }: { kind: ContactKind;
   const presets = statementPresets(ledger.rows[0]?.date ?? null);
   const ledgerName = auth.mode === 'live' ? initials(auth.owner) : 'Demo ledger';
   const closingLabel = balanceLabel(statement.closing);
+  const pdf = (
+    <PdfActions
+      href={`${href}/statement/pdf?${statementQuery(range)}`}
+      label="Download PDF"
+      title={`Statement · ${contact.name}`}
+    />
+  );
 
   return (
     <div className="space-y-6 print:space-y-0">
-      <div className="print:hidden space-y-4">
-        <PageHeader
-          title="Statement"
-          description={contact.name}
-          backHref={href}
-          actions={
-            <>
-              <PrintButton />
-              <a href={`${href}/statement/pdf?${statementQuery(range)}`} className={buttonClass('primary')}>
-                <FileDown className="w-4 h-4" />
-                Download PDF
-              </a>
-            </>
-          }
-        />
+      <PageHeader
+        title="Statement"
+        description={contact.name}
+        backHref={href}
+        printTitle={false}
+        actions={
+          <>
+            <PrintButton />
+            {pdf}
+          </>
+        }
+        appActions={pdf}
+      />
 
+      <div className="print:hidden">
         <div className={`${cardClass} p-3 sm:p-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between`}>
           <form method="GET" className="flex flex-wrap items-end gap-2">
             <label className="space-y-1">

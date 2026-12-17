@@ -6,6 +6,7 @@ import { Check, Loader2 } from 'lucide-react';
 import { Material } from '@/lib/types';
 import { formatQuantity, formatRs } from '@/lib/format';
 import { saveCostPriceAction } from '@/app/actions/profit';
+import { actionFailed } from '@/lib/action-failed';
 import { FormError, buttonClass, inputClass } from './ui';
 
 interface CostPriceEditorProps {
@@ -33,7 +34,7 @@ export function CostPriceEditor({ materials, sold }: CostPriceEditorProps) {
     setDone(false);
     setBusy(true);
     for (const m of dirty) {
-      const result = await saveCostPriceAction(m.id, values[m.id].trim() || null);
+      const result = await saveCostPriceAction(m.id, values[m.id].trim() || null).catch(actionFailed);
       if (!result.success) {
         setBusy(false);
         return setError(`${m.name}: ${result.error}`);
@@ -99,7 +100,7 @@ export function CostPriceEditor({ materials, sold }: CostPriceEditorProps) {
         })}
       </ul>
 
-      <div className="sticky bottom-16 lg:bottom-0 px-4 py-3 border-t border-zinc-200 bg-white/95 backdrop-blur flex items-center justify-end gap-3 rounded-b-xl">
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0 px-4 py-3 border-t border-zinc-200 bg-white/95 backdrop-blur flex items-center justify-end gap-3 rounded-b-xl">
         {done && dirty.length === 0 && (
           <span className="text-sm text-emerald-700 inline-flex items-center gap-1">
             <Check className="w-4 h-4" />

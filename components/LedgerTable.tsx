@@ -8,6 +8,7 @@ import { PartyLedgerRow } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { formatBalance, formatRs, formatDate } from '@/lib/format';
 import { StatusBadge } from './StatusBadge';
+import { actionFailed } from '@/lib/action-failed';
 import { EmptyState, Segmented, buttonClass } from './ui';
 import { Search, FileSpreadsheet, ArrowDownUp, Plus, Pencil, Trash2, Loader2 } from 'lucide-react';
 
@@ -132,7 +133,7 @@ export function LedgerTable({ rows, partyId, kind, roles }: LedgerTableProps) {
     if (!window.confirm(deleteQuestion(row, hasAdjustments))) return;
     setDeletingId(row.id);
     setActionError(null);
-    const result = await deleteEntryAction(partyId, row.type, row.id);
+    const result = await deleteEntryAction(partyId, row.type, row.id).catch(actionFailed);
     if (!result.success) {
       setDeletingId(null);
       return setActionError(result.error);

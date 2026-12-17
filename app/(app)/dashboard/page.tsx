@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 import { getDashboard, getMonthFlows, getProfitMonths } from '@/lib/queries';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { formatDate, formatRs, getCurrentMonthStr, getTodayDateStr, isValidMonthStr, shiftMonth } from '@/lib/format';
+import { InstallApp } from '@/components/InstallApp';
+import { LogoMark } from '@/components/Logo';
 import { StatCard } from '@/components/StatCard';
 import { AgingChart } from '@/components/AgingChart';
 import { TopCustomersChart } from '@/components/TopCustomersChart';
@@ -62,6 +64,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
+        appTitle="Credit Ledger"
+        appLeading={<LogoMark className="w-8 h-8" />}
+        appActions={null}
         description={formatDate(getTodayDateStr())}
         actions={
           <>
@@ -76,6 +81,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           </>
         }
       />
+
+      <InstallApp banner />
 
       {receive.customerCount === 0 && !hasVendors ? (
         <GettingStarted />

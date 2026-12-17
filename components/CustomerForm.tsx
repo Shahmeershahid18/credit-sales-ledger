@@ -7,6 +7,7 @@ import { Plus, X } from 'lucide-react';
 import { Customer, OpeningBalance } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { formatDate, getTodayDateStr } from '@/lib/format';
+import { actionFailed } from '@/lib/action-failed';
 import { Field, FormError, Segmented, inputClass } from './ui';
 import { FormFooter } from './SaleForm';
 
@@ -75,8 +76,8 @@ export function CustomerForm({ kind, customer, opening, cancelHref }: CustomerFo
     }
 
     const result = customer
-      ? await updateCustomerAction(customer.id, formData)
-      : await addCustomerAction(formData);
+      ? await updateCustomerAction(customer.id, formData).catch(actionFailed)
+      : await addCustomerAction(formData).catch(actionFailed);
 
     if (result.success && result.customer) {
       if ('warning' in result && result.warning) window.alert(result.warning);

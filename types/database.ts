@@ -335,6 +335,12 @@ export type Database = {
         };
         Relationships: [];
       };
+      push_subscriptions: {
+        Row: { endpoint: string; user_id: string; p256dh: string; auth: string; created_at: string };
+        Insert: { endpoint: string; user_id: string; p256dh: string; auth: string; created_at?: string };
+        Update: { endpoint?: string; user_id?: string; p256dh?: string; auth?: string; created_at?: string };
+        Relationships: [];
+      };
     };
     Views: {
       sale_balances: {

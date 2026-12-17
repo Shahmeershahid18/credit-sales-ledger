@@ -7,8 +7,9 @@ import { ProfitMonth, ProfitReport } from '@/lib/types';
 import { MonthPicker } from '@/components/MonthPicker';
 import { CsvExportButton } from '@/components/CsvExportButton';
 import { MethodBadge, ProfitSummary } from '@/components/ProfitSummary';
+import { PdfActions } from '@/components/PdfActions';
 import { PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { Boxes, FileDown, Plus, Tags } from 'lucide-react';
+import { Boxes, Plus, Tags } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Profit and loss' };
@@ -28,7 +29,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
   if (!report) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Profit and loss" />
+        <PageHeader title="Profit and loss" appBackHref="/more" />
         <p className={`${cardClass} p-5 text-sm text-amber-800`}>
           Profit needs a database update. Run <code className="font-mono text-xs">{MIGRATION}</code> in the Supabase SQL Editor, then
           reload this page.
@@ -47,18 +48,12 @@ export default async function ProfitPage({ searchParams }: { searchParams: Promi
     <div className="space-y-6">
       <PageHeader
         title="Profit and loss"
+        appBackHref="/more"
         description={`${formatMonth(month)}${month === thisMonth ? ' so far' : ''}`}
         actions={
           <>
             <MonthPicker currentMonth={month} basePath="/profit" />
-            {/* A plain link: the browser downloads the file the route sends */}
-            <a
-              href={`/profit/pdf?month=${month}`}
-              className="h-9 px-3.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 inline-flex items-center gap-2 shadow-xs"
-            >
-              <FileDown className="w-4 h-4" />
-              Profit summary PDF
-            </a>
+            <PdfActions href={`/profit/pdf?month=${month}`} label="Profit summary PDF" title={`Profit summary · ${formatMonth(month)}`} variant="success" />
             <CsvExportButton
               filename={`profit-${history[0].month}-to-${month}`}
               headers={['Month', 'Sales', 'Customer returns', 'Net sales', 'Sold items cost', 'Gross profit', 'Expenses', 'Net profit', 'Cost basis']}

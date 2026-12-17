@@ -69,6 +69,7 @@ export default async function ReturnsPage({ searchParams }: ReturnsPageProps) {
     <div className="space-y-6">
       <PageHeader
         title="Returns"
+        appBackHref="/more"
         description={`${SIDE_LABELS[kind]} · ${periodName}`}
         actions={
           <>

@@ -11,6 +11,7 @@ import { Check, Loader2, UserPlus, Plus } from 'lucide-react';
 import { CreditSale, Material } from '@/lib/types';
 import { ContactKind, SIDES } from '@/lib/contacts';
 import { Field, FormError, Segmented, buttonClass, inputClass } from './ui';
+import { actionFailed } from '@/lib/action-failed';
 import { MaterialPills } from './MaterialPills';
 import { Select } from './Select';
 
@@ -232,7 +233,7 @@ export function SaleForm({
     if (notes.trim()) formData.append('notes', notes);
     if (kind === 'customer' && parsedCost !== null) formData.append('cost_rate', String(parsedCost));
 
-    const result = entry ? await updateSaleAction(entry.id, formData) : await addSaleAction(formData);
+    const result = entry ? await updateSaleAction(entry.id, formData).catch(actionFailed) : await addSaleAction(formData).catch(actionFailed);
 
     if (result.success) {
       router.push(`${terms.base}/${customerId}`);
@@ -448,11 +449,12 @@ export function FormFooter({
   variant?: 'primary' | 'success';
 }) {
   return (
-    <div className="pt-4 border-t border-zinc-100 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-      <Link href={cancelHref} className={buttonClass('secondary', 'h-10')}>
+    // Phones: fixed at the bottom of the screen, over the tabs. Computers: the end of the form.
+    <div className="form-footer fixed inset-x-0 bottom-0 z-50 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-white border-t border-zinc-200 flex gap-2 lg:static lg:z-auto lg:px-0 lg:pt-4 lg:pb-0 lg:border-zinc-100 lg:justify-end">
+      <Link href={cancelHref} transitionTypes={['nav-back']} className={buttonClass('secondary', 'max-lg:h-12 lg:h-10')}>
         Cancel
       </Link>
-      <button type="submit" disabled={isSubmitting} className={buttonClass(variant, 'h-10 px-5')}>
+      <button type="submit" disabled={isSubmitting} className={buttonClass(variant, 'max-lg:h-12 max-lg:flex-1 max-lg:text-base lg:h-10 px-5')}>
         {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
         {isSubmitting ? 'Saving…' : label}
       </button>

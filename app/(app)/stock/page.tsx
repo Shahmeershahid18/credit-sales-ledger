@@ -4,8 +4,9 @@ import type { Metadata } from 'next';
 import { getStockCounts } from '@/lib/queries';
 import { formatDate, formatMonth, formatRs, getCurrentMonthStr, getTodayDateStr, monthRange, shiftMonth } from '@/lib/format';
 import { STOCK_CATEGORIES, categoryValue } from '@/lib/stock';
+import { PdfActions } from '@/components/PdfActions';
 import { PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { ClipboardList, FileDown, Pencil, Plus, Tags } from 'lucide-react';
+import { ClipboardList, Pencil, Plus, Tags } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Stock' };
@@ -31,6 +32,7 @@ export default async function StockPage() {
     <div className="space-y-6">
       <PageHeader
         title="Stock"
+        appBackHref="/more"
         description="Closing stock at the end of each month"
         actions={
           <>
@@ -110,18 +112,16 @@ export default async function StockPage() {
                       )}
                     </span>
                     <div className="flex justify-end">
-                      <a
+                      <PdfActions
+                        compact
                         href={`/stock/${m}/pdf`}
-                        aria-label={`Download the stock sheet PDF for ${formatMonth(m)}`}
-                        title="Stock sheet PDF"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
-                      >
-                        <FileDown className="w-4 h-4" />
-                      </a>
+                        label={`Stock sheet PDF for ${formatMonth(m)}`}
+                        title={`Stock sheet · ${formatMonth(m)}`}
+                      />
                       <Link
                         href={`/stock/${m}`}
                         aria-label={`Edit the stock count for ${formatMonth(m)}`}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
+                        className="w-10 h-10 lg:w-8 lg:h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
                       >
                         <Pencil className="w-4 h-4" />
                       </Link>

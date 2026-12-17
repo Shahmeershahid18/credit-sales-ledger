@@ -6,6 +6,7 @@ import { Material } from '@/lib/types';
 import { ContactKind } from '@/lib/contacts';
 import { formatRs } from '@/lib/format';
 import { deleteMaterialAction, saveMaterialAction } from '@/app/actions/materials';
+import { actionFailed } from '@/lib/action-failed';
 import { inputClass } from './ui';
 import { Select } from './Select';
 
@@ -76,7 +77,7 @@ export function MaterialPills({
       unit: draft.unit,
       rate: draft.rate,
       purchase_rate: draft.purchase_rate,
-    });
+    }).catch(actionFailed);
     setBusy(false);
     if (!result.success) return setError(result.error);
 
@@ -92,7 +93,7 @@ export function MaterialPills({
     setError(null);
     const previous = list;
     setList((prev) => prev.filter((x) => x.id !== m.id));
-    const result = await deleteMaterialAction(m.id);
+    const result = await deleteMaterialAction(m.id).catch(actionFailed);
     if (!result.success) {
       setList(previous);
       setError(result.error ?? 'Failed to delete material');

@@ -7,6 +7,7 @@ import { BusinessEntry, BusinessEntryKind } from '@/lib/types';
 import { formatRs, getTodayDateStr } from '@/lib/format';
 import { ENTRY_TERMS } from '@/lib/profit';
 import { deleteBusinessEntryAction, saveBusinessEntryAction } from '@/app/actions/profit';
+import { actionFailed } from '@/lib/action-failed';
 import { Field, FormError, Segmented, buttonClass, inputClass } from './ui';
 import { FormFooter } from './SaleForm';
 
@@ -46,7 +47,7 @@ export function BusinessEntryForm({ kind: initialKind, entry, categories }: Busi
       amount: parsedAmount,
       category: kind === 'expense' ? category : null,
       notes,
-    });
+    }).catch(actionFailed);
     if (!result.success) {
       setBusy(null);
       return setError(result.error);
@@ -59,7 +60,7 @@ export function BusinessEntryForm({ kind: initialKind, entry, categories }: Busi
     if (!entry || !window.confirm(`Delete this ${ENTRY_TERMS[entry.kind].one} of ${formatRs(entry.amount)}? This cannot be undone.`)) return;
     setBusy('delete');
     setError(null);
-    const result = await deleteBusinessEntryAction(entry.id);
+    const result = await deleteBusinessEntryAction(entry.id).catch(actionFailed);
     if (!result.success) {
       setBusy(null);
       return setError(result.error);

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Combine, Loader2 } from 'lucide-react';
 import { mergePartyAction } from '@/app/actions/parties';
+import { actionFailed } from '@/lib/action-failed';
 import { Field, FormError, buttonClass } from './ui';
 import { Select } from './Select';
 
@@ -32,7 +33,7 @@ export function MergeParty({ party, options, redirectTo }: MergePartyProps) {
     if (!ok) return;
     setBusy(true);
     setError(null);
-    const result = await mergePartyAction(party.id, other.id);
+    const result = await mergePartyAction(party.id, other.id).catch(actionFailed);
     if (!result.success) {
       setBusy(false);
       return setError(result.error);

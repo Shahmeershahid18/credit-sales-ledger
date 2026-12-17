@@ -43,7 +43,8 @@ login, and anything you add is lost when the server restarts. A banner in the ap
        in for existing returns written like "Quality issue( SI Tech Lam white 83Kg@900)")
    13. `supabase/migrations/20261213000000_return_cost.sql` (the cost of the goods, saved with a customer return)
    14. `supabase/migrations/20261217000000_stock_taking_date.sql` (the stock taking date of a month-end count)
-   15. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   15. `supabase/migrations/20261217010000_push_subscriptions.sql` (phones that get the daily notifications)
+   16. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -158,6 +159,39 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   are not income or expenses, so they never change profit.
 - In the database: `materials.cost_price`, `business_entries` (`kind` expense / investment / withdrawal) and
   `stock_counts` (one per month: `count_date`, and the lines with their category (`kind`) in `items`). The calculation is in `lib/profit.ts`.
+
+## On a phone
+
+The app installs from the browser as a PWA: its own icon, full screen, no browser bars. It needs an
+`https` address (or `localhost`).
+
+- **Android (Chrome):** **Install** on the dashboard or the More tab, or the browser menu → Install app.
+- **iPhone (Safari):** Share → Add to Home Screen.
+
+The opening screen is drawn in `components/SplashScreen.tsx`. iPhones first show a picture of it from
+`public/splash` (one per screen size), so make those again if you change the drawing. Android first shows the
+icon on the manifest's `background_color`.
+
+On screens narrower than 1024px the sidebar is replaced by tabs (Home, Customers, **+**, Vendors, More) and
+every page gets a title bar with a back arrow (`PageHeader` in `components/ui.tsx`, `components/MobileTabs.tsx`).
+Pull down to refresh the figures. **Share PDF** opens the phone's share menu with the file. The app needs
+the internet: without it, it shows a "No internet" page, and nothing is saved offline, so an entry can never
+be duplicated or lost between the phone and the ledger. Ledger pages are never stored on the phone by the
+service worker (`public/sw.js`).
+
+### Notifications
+
+Each morning, a phone with **More → Notifications** turned on is told about customers who are overdue and
+bills that are overdue or due within 3 days. Users hear about their own ledger only. Signing out turns them
+off on that phone. On iPhone the app must be on the home screen first. To set them up:
+
+1. Run `supabase/migrations/20261217010000_push_subscriptions.sql`.
+2. Make a key pair with `npx web-push generate-vapid-keys` and set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+   `VAPID_SUBJECT` (your app's `https` address) and `CRON_SECRET` (any long random text) where the app is
+   hosted. Keep the same keys afterwards: phones have to turn notifications on again if they change.
+3. Have something call `/api/notifications/daily` once a day with the header
+   `Authorization: Bearer <CRON_SECRET>`. On Vercel, `vercel.json` does this at 04:00 UTC (9 am in Pakistan).
+   Elsewhere use the host's scheduler, or Supabase → Integrations → Cron with an HTTP request.
 
 ## Users and roles
 
