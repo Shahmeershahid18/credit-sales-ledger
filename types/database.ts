@@ -241,7 +241,6 @@ export type Database = {
           entry_date: string;
           amount: number;
           category: string | null;
-          months?: number | null; // after the balance-sheet migration
           notes: string | null;
           created_at: string;
         };
@@ -252,7 +251,6 @@ export type Database = {
           entry_date: string;
           amount: number;
           category?: string | null;
-          months?: number | null;
           notes?: string | null;
           created_at?: string;
         };
@@ -263,7 +261,6 @@ export type Database = {
           entry_date?: string;
           amount?: number;
           category?: string | null;
-          months?: number | null;
           notes?: string | null;
           created_at?: string;
         };
@@ -336,12 +333,6 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
-      };
-      cash_balances: {
-        Row: { id: string; owner_id: string; month: string; cash: number; bank: number; notes: string | null; created_at: string; updated_at: string };
-        Insert: { id?: string; owner_id?: string; month: string; cash?: number; bank?: number; notes?: string | null; created_at?: string; updated_at?: string };
-        Update: { id?: string; owner_id?: string; month?: string; cash?: number; bank?: number; notes?: string | null; created_at?: string; updated_at?: string };
         Relationships: [];
       };
       push_subscriptions: {

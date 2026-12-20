@@ -30,9 +30,7 @@ import { shiftMonth, unitGroup } from './format';
 //                 change by date), the general cost price, the nearest later saved cost.
 // Customer returns lower sales (and their cost, in the estimate); vendor returns lower
 // purchases. Opening balances are not sales or purchases. Owner investment and
-// withdrawals are not income or expenses, and neither is buying an asset. Money paid in
-// advance (e.g. 8 months' rent) becomes its category's expense in equal parts, one each
-// month from the month it was paid (`advanceUsedIn`).
+// withdrawals are not income or expenses.
 
 export type ProfitSale = Pick<
   CreditSale,
@@ -43,7 +41,7 @@ export type ProfitReturn = Pick<Payment, 'customer_id' | 'kind' | 'payment_date'
   Partial<Pick<Payment, 'id' | 'return_material' | 'return_quantity' | 'return_unit' | 'return_rate' | 'return_cost_rate'>>;
 /** A cost saved with a sale: the product's cost on that date */
 export type CostPoint = { customer_id: string; material: string; unit: string; date: string; cost: number };
-export type ProfitEntry = Pick<BusinessEntry, 'kind' | 'entry_date' | 'amount' | 'category'> & { months?: number | null };
+export type ProfitEntry = Pick<BusinessEntry, 'kind' | 'entry_date' | 'amount' | 'category'>;
 export type ProfitCount = Pick<StockCount, 'month' | 'total'>;
 export type ProfitCost = Pick<Material, 'name' | 'unit' | 'cost_price'>;
 export type ProfitCustomerCost = Pick<CustomerPrice, 'customer_id' | 'material' | 'unit' | 'cost_price'>;
@@ -51,14 +49,14 @@ export type ProfitCustomerCost = Pick<CustomerPrice, 'customer_id' | 'material' 
 export type ProfitInputs = {
   sales: ProfitSale[]; // sales and purchases (both kinds)
   returns: ProfitReturn[]; // customer and vendor returns
-  entries: ProfitEntry[]; // dated in the months, and advances paid before them
+  entries: ProfitEntry[];
   counts: ProfitCount[];
   materials: ProfitCost[];
   customerCosts: ProfitCustomerCost[]; // customers' own cost prices
   costHistory?: CostPoint[]; // every cost saved with a sale (any date); taken from `sales` when left out
 };
 
-/** Wording for each kind of business entry */
+/** Wording for the three kinds of business entry */
 export const ENTRY_TERMS: Record<BusinessEntryKind, { label: string; one: string; hint: string; save: string }> = {
   expense: {
     label: 'Expense',
@@ -78,46 +76,7 @@ export const ENTRY_TERMS: Record<BusinessEntryKind, { label: string; one: string
     hint: 'Money you take out of the business for yourself. It is not an expense, so profit does not change.',
     save: 'Save withdrawal',
   },
-  asset: {
-    label: 'Asset',
-    one: 'asset',
-    hint: 'Machinery, containers and other things the business owns. Shown on the balance sheet; profit does not change.',
-    save: 'Save asset',
-  },
-  advance: {
-    label: 'Advance',
-    one: 'advance',
-    hint: 'Paid ahead for later months, like 8 months’ rent. Each month from the month you paid, one part of it counts as an expense; the rest is on the balance sheet.',
-    save: 'Save advance',
-  },
 };
-
-const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
-
-/** The part of an advance used in each month it covers: equal parts, the last one taking what rounding left */
-function advanceParts(e: ProfitEntry): { first: number; parts: number[] } {
-  const n = Math.max(1, Math.round(Number(e.months) || 1));
-  const amount = Number(e.amount);
-  const part = Math.round((amount / n) * 100) / 100;
-  const parts = Array.from({ length: n }, (_, i) => (i < n - 1 ? part : Math.round((amount - part * (n - 1)) * 100) / 100));
-  return { first: monthIndex(e.entry_date.slice(0, 7)), parts };
-}
-
-/** How much of an advance became an expense in `period` (a month YYYY-MM or a year YYYY) */
-export function advanceUsedIn(e: ProfitEntry, period: string): number {
-  if (e.kind !== 'advance') return 0;
-  const { first, parts } = advanceParts(e);
-  const from = /^\d{4}$/.test(period) ? Number(period) * 12 : monthIndex(period);
-  const to = /^\d{4}$/.test(period) ? from + 11 : from;
-  return parts.reduce((sum, p, i) => (first + i >= from && first + i <= to ? sum + p : sum), 0);
-}
-
-/** What is left of an advance at the end of `month` (YYYY-MM), and the months it still covers */
-export function advanceLeftAfter(e: ProfitEntry, month: string): { amount: number; months: number } {
-  const { first, parts } = advanceParts(e);
-  const used = Math.max(0, Math.min(parts.length, monthIndex(month) - first + 1));
-  return { amount: Math.round(parts.slice(used).reduce((a, b) => a + b, 0) * 100) / 100, months: parts.length - used };
-}
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 const inMonth = (date: string, month: string) => date.startsWith(`${month}-`);
@@ -342,7 +301,10 @@ export function buildProfitMonths(months: string[], input: ProfitInputs): Profit
     const method: ProfitMonth['method'] = openingStock !== null && closingStock !== null ? 'stock' : 'estimate';
     const costOfSales = method === 'stock' ? openingStock! + netPurchases - closingStock! : estimate;
     const grossProfit = netSales - costOfSales;
-    const expenses = total(expensesByCategory(month, input.entries), (c) => c.amount);
+    const expenses = total(
+      entries.filter((e) => e.kind === 'expense'),
+      (e) => Number(e.amount)
+    );
 
     return {
       month,
@@ -458,21 +420,15 @@ export function buildCustomerMargins(
     .sort((a, b) => b.sales - b.returned - (a.sales - a.returned) || a.name.localeCompare(b.name));
 }
 
-/**
- * The expenses of a month (YYYY-MM) or a year (YYYY) by category, largest first: expenses
- * dated in it, and the part of each advance used in it (as "Rent (advance)")
- */
-export function expensesByCategory(period: string, entries: ProfitEntry[]): { category: string; amount: number }[] {
+/** A month's expenses by category, largest first */
+export function expensesByCategory(month: string, entries: ProfitEntry[]): { category: string; amount: number }[] {
   const byCategory = new Map<string, { category: string; amount: number }>();
-  const add = (name: string, amount: number) => {
-    const row = byCategory.get(nameKey(name)) ?? { category: name, amount: 0 };
-    row.amount = Math.round((row.amount + amount) * 100) / 100;
-    byCategory.set(nameKey(name), row);
-  };
   for (const e of entries) {
-    if (e.kind === 'expense' && inMonth(e.entry_date, period)) add(e.category?.trim() || 'Other', Number(e.amount));
-    const used = advanceUsedIn(e, period);
-    if (used > 0) add(`${e.category?.trim() || 'Other'} (advance)`, used);
+    if (e.kind !== 'expense' || !inMonth(e.entry_date, month)) continue;
+    const name = e.category?.trim() || 'Other';
+    const row = byCategory.get(nameKey(name)) ?? { category: name, amount: 0 };
+    row.amount += Number(e.amount);
+    byCategory.set(nameKey(name), row);
   }
   return [...byCategory.values()].sort((a, b) => b.amount - a.amount);
 }

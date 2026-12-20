@@ -22,14 +22,12 @@ import {
   topBalances,
   buildQuantityHistory,
 } from './store';
-import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitEntry, type ProfitInputs, type ProfitSale } from './profit';
+import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { toStockKind } from './stock';
-import { buildPosition, type BalanceSheet, type BalanceSheetPeriod, type PositionInputs } from './balance-sheet';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
   BusinessEntry,
-  CashBalance,
   CustomerPrice,
   CustomerPriceRow,
   BusinessEntryKind,
@@ -850,7 +848,7 @@ export async function getCustomerSaleOptions(customerId: string, kind: ContactKi
 type MaterialRow = Database['public']['Tables']['materials']['Row'];
 type MaterialInput = { name: string; unit: string; rate: number | null; purchase_rate: number | null };
 
-const LATEST_MIGRATION = 'supabase/migrations/20261220000000_balance_sheet.sql';
+const LATEST_MIGRATION = 'supabase/migrations/20261217000000_stock_taking_date.sql';
 
 /**
  * True when a PostgREST error means a table or column from a newer migration is missing
@@ -1784,25 +1782,11 @@ export type BusinessEntryInput = {
   entry_date: string;
   amount: number;
   category: string | null;
-  months: number | null; // advances only
   notes: string | null;
 };
 export type StockCountInput = { count_date: string | null; items: Omit<StockItem, 'amount'>[]; notes: string | null };
 
-const ENTRY_KINDS: readonly string[] = ['expense', 'investment', 'withdrawal', 'asset', 'advance'] satisfies BusinessEntryKind[];
-const toEntryKind = (v: string): BusinessEntryKind => (ENTRY_KINDS.includes(v) ? (v as BusinessEntryKind) : 'expense');
-
-/** Assets and advances need the balance-sheet migration: before it, the database refuses them */
-function entryError(error: { code?: string; message: string }): Error {
-  if (error.code === '23514' && /kind/i.test(error.message)) {
-    return new SchemaUpdateError(`The database needs an update to save assets and advances. Run ${LATEST_MIGRATION} in the Supabase SQL Editor.`);
-  }
-  return schemaError(error);
-}
-
-/** The columns to save: `months` only when it is set, so other entries save before the balance-sheet migration */
-const entryRow = ({ months, ...rest }: BusinessEntryInput): Omit<BusinessEntryInput, 'months'> & { months?: number | null } =>
-  months === null ? rest : { ...rest, months };
+const toEntryKind = (v: string): BusinessEntryKind => (v === 'investment' || v === 'withdrawal' ? v : 'expense');
 const monthStart = (month: string) => `${month}-01`;
 
 function toBusinessEntry(r: BusinessEntryRow): BusinessEntry {
@@ -1812,7 +1796,6 @@ function toBusinessEntry(r: BusinessEntryRow): BusinessEntry {
     entry_date: r.entry_date,
     amount: num(r.amount),
     category: r.category,
-    months: r.months ?? null,
     notes: r.notes,
     created_at: r.created_at,
   };
@@ -2020,12 +2003,11 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
           .from('business_entries')
           .select('id, kind, entry_date, amount, category')
           .eq('owner_id', ownerId)
-          .neq('kind', 'advance')
           .gte('entry_date', start)
           .lt('entry_date', end)
           .order('id')
           .range(a, b)
-      ).then(async (rows) => [...rows, ...(await fetchAdvances(ctx, end))]),
+      ),
       fetchAll((a, b) =>
         db
           .from('stock_counts')
@@ -2049,7 +2031,7 @@ async function loadProfitInputs(from: string, to: string): Promise<ProfitInputs 
     return {
       sales: [...sales, ...linked],
       returns: returns.map(toPayment),
-      entries: entries.map((e) => ({ ...e, kind: toEntryKind(e.kind), amount: num(e.amount), months: 'months' in e ? e.months : null })),
+      entries: entries.map((e) => ({ ...e, kind: toEntryKind(e.kind), amount: num(e.amount) })),
       counts: counts.map((c) => ({ month: c.month.slice(0, 7), total: num(c.total) })),
       materials: materials.map((m) => ({ ...m, cost_price: m.cost_price === null ? null : num(m.cost_price) })),
       customerCosts,
@@ -2102,7 +2084,9 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
 
   if (!ctx) {
     const d = getDemoData();
-    const expenses = expensesByCategory(month, d.businessEntries).reduce((t, e) => t + e.amount, 0);
+    const expenses = d.businessEntries
+      .filter((e) => e.kind === 'expense' && e.entry_date >= start && e.entry_date < end)
+      .reduce((t, e) => t + e.amount, 0);
     return buildProfitSummary(
       month,
       {
@@ -2119,7 +2103,7 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
 
   const { db, ownerId } = ctx;
   try {
-    const [sales, returns, entries, advances, materials, customerCosts, costHistory] = await Promise.all([
+    const [sales, returns, entries, materials, customerCosts, costHistory] = await Promise.all([
       fetchAll((a, b) =>
         db
           .from('credit_sales')
@@ -2147,7 +2131,7 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
       fetchAll((a, b) =>
         db
           .from('business_entries')
-          .select('id, kind, entry_date, amount, category')
+          .select('id, amount')
           .eq('owner_id', ownerId)
           .eq('kind', 'expense')
           .gte('entry_date', start)
@@ -2155,7 +2139,6 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
           .order('id')
           .range(a, b)
       ),
-      fetchAdvances(ctx, end),
       fetchAll((a, b) => db.from('materials').select('id, name, unit, cost_price').eq('owner_id', ownerId).order('id').range(a, b)),
       fetchCustomerPrices(ctx),
       fetchCostHistory(ctx),
@@ -2177,10 +2160,7 @@ export async function getProfitSummary(month: string): Promise<ProfitSummary | n
         materials: materials.map((m) => ({ ...m, cost_price: m.cost_price === null ? null : num(m.cost_price) })),
         customerCosts,
         costHistory,
-        expenses: expensesByCategory(month, [...entries.map((e) => ({ ...e, kind: 'expense' as const, amount: num(e.amount) })), ...advances]).reduce(
-          (t, e) => t + e.amount,
-          0
-        ),
+        expenses: entries.reduce((t, e) => t + num(e.amount), 0),
       },
       names
     );
@@ -2210,13 +2190,6 @@ export async function getBusinessEntries(start: string, end: string): Promise<Bu
     entries = rows.map(toBusinessEntry);
   }
   return [...entries].sort((a, b) => b.entry_date.localeCompare(a.entry_date) || b.created_at.localeCompare(a.created_at));
-}
-
-/** Advances paid before `end` (YYYY-MM-DD): their parts are expenses of later months too */
-export async function getAdvances(end: string): Promise<ProfitEntry[]> {
-  const ctx = await getCtx();
-  if (!ctx) return getDemoData().businessEntries.filter((e) => e.kind === 'advance' && e.entry_date < end);
-  return fetchAdvances(ctx, end);
 }
 
 /** Expense categories used in the last year, most used first */
@@ -2252,10 +2225,10 @@ export async function createBusinessEntry(input: BusinessEntryInput): Promise<Bu
   }
   const { data, error } = await ctx.db
     .from('business_entries')
-    .insert({ ...entryRow(input), owner_id: ctx.ownerId })
+    .insert({ ...input, owner_id: ctx.ownerId })
     .select()
     .single();
-  if (error) throw entryError(error);
+  if (error) throw schemaError(error);
   return toBusinessEntry(data);
 }
 
@@ -2268,12 +2241,14 @@ export async function updateBusinessEntry(id: string, input: BusinessEntryInput)
     return Object.assign(entry, input);
   }
   if (!UUID_RE.test(id)) throw missing;
-  const save = (row: ReturnType<typeof entryRow>) =>
-    ctx.db.from('business_entries').update(row).eq('id', id).eq('owner_id', ctx.ownerId).select().maybeSingle();
-  // An entry that is no longer an advance loses its months (that column comes with the balance-sheet migration)
-  let { data, error } = await save(input.months === null ? { ...entryRow(input), months: null } : entryRow(input));
-  if (error && input.months === null && isMissingSchema(error)) ({ data, error } = await save(entryRow(input)));
-  if (error) throw entryError(error);
+  const { data, error } = await ctx.db
+    .from('business_entries')
+    .update(input)
+    .eq('id', id)
+    .eq('owner_id', ctx.ownerId)
+    .select()
+    .maybeSingle();
+  if (error) throw schemaError(error);
   if (!data) throw missing;
   return toBusinessEntry(data);
 }
@@ -2354,154 +2329,6 @@ export async function deleteStockCount(month: string): Promise<void> {
   }
   const { error } = await ctx.db.from('stock_counts').delete().eq('owner_id', ctx.ownerId).eq('month', monthStart(month));
   if (error) throw schemaError(error);
-}
-
-/**
- * Advances paid before `end` (YYYY-MM-DD), with the months they cover: their parts become
- * expenses in later months. None before the balance-sheet migration.
- */
-async function fetchAdvances({ db, ownerId }: Ctx, end: string): Promise<ProfitEntry[]> {
-  try {
-    const rows = await fetchAll((a, b) =>
-      db
-        .from('business_entries')
-        .select('id, kind, entry_date, amount, category, months')
-        .eq('owner_id', ownerId)
-        .eq('kind', 'advance')
-        .lt('entry_date', end)
-        .order('id')
-        .range(a, b)
-    );
-    return rows.map((e) => ({ ...e, kind: 'advance', amount: num(e.amount), months: e.months ?? null }));
-  } catch (err) {
-    if (err instanceof SchemaUpdateError) return [];
-    throw err;
-  }
-}
-
-type CashBalanceRow = Database['public']['Tables']['cash_balances']['Row'];
-const toCashBalance = (r: CashBalanceRow): CashBalance => ({
-  month: r.month.slice(0, 7),
-  cash: num(r.cash),
-  bank: num(r.bank),
-  notes: r.notes,
-  updated_at: r.updated_at,
-});
-
-/** Every month-end cash and bank balance entered, newest first */
-export async function getCashBalances(): Promise<CashBalance[]> {
-  const ctx = await getCtx();
-  if (!ctx) return [...getDemoData().cashBalances].sort((a, b) => b.month.localeCompare(a.month));
-  const rows = await fetchAll((a, b) =>
-    ctx.db.from('cash_balances').select('*').eq('owner_id', ctx.ownerId).order('month', { ascending: false }).order('id').range(a, b)
-  );
-  return rows.map(toCashBalance);
-}
-
-/** Saves (or replaces) the cash in hand and bank balance at the end of `month` (YYYY-MM) */
-export async function saveCashBalance(month: string, input: { cash: number; bank: number; notes: string | null }): Promise<void> {
-  const ctx = await getCtx();
-  const updated_at = new Date().toISOString();
-  if (!ctx) {
-    const list = getDemoData().cashBalances;
-    const existing = list.find((c) => c.month === month);
-    if (existing) Object.assign(existing, input, { updated_at });
-    else list.push({ month, ...input, updated_at });
-    return;
-  }
-  const { error } = await ctx.db
-    .from('cash_balances')
-    .upsert({ owner_id: ctx.ownerId, month: monthStart(month), ...input, updated_at }, { onConflict: 'owner_id,month' });
-  if (error) throw schemaError(error);
-}
-
-export async function deleteCashBalance(month: string): Promise<void> {
-  const ctx = await getCtx();
-  if (!ctx) {
-    const list = getDemoData().cashBalances;
-    const index = list.findIndex((c) => c.month === month);
-    if (index >= 0) list.splice(index, 1);
-    return;
-  }
-  const { error } = await ctx.db.from('cash_balances').delete().eq('owner_id', ctx.ownerId).eq('month', monthStart(month));
-  if (error) throw schemaError(error);
-}
-
-/**
- * Everything the balance sheet needs up to the end of `month` (YYYY-MM). `needsUpdate`: the
- * balance-sheet migration has not been run, so there are no cash balances, assets or advances yet.
- */
-export async function getBalanceSheetInputs(month: string): Promise<{ inputs: PositionInputs; needsUpdate: boolean }> {
-  const end = nextMonthStart(month);
-  const ctx = await getCtx();
-  const [counts, cash] = await Promise.all([
-    getStockCounts(),
-    getCashBalances().then(
-      (list) => ({ list, missing: false }),
-      (err) => {
-        if (err instanceof SchemaUpdateError) return { list: [] as CashBalance[], missing: true };
-        throw err;
-      }
-    ),
-  ]);
-  const before = <T extends { month: string }>(list: T[]) => list.filter((x) => x.month <= month);
-
-  if (!ctx) {
-    const d = getDemoData();
-    return {
-      inputs: { sales: d.sales, payments: d.payments, entries: d.businessEntries, counts: before(counts), cash: before(cash.list) },
-      needsUpdate: false,
-    };
-  }
-
-  const { db, ownerId } = ctx;
-  const [sales, payments, entries] = await Promise.all([
-    fetchAll((a, b) =>
-      db.from('credit_sales').select('id, customer_id, kind, sale_date, amount').eq('owner_id', ownerId).lt('sale_date', end).order('id').range(a, b)
-    ),
-    fetchAll((a, b) =>
-      db.from('payments').select('id, customer_id, kind, payment_date, amount').eq('owner_id', ownerId).lt('payment_date', end).order('id').range(a, b)
-    ),
-    fetchAll((a, b) =>
-      db
-        .from('business_entries')
-        .select('*')
-        .eq('owner_id', ownerId)
-        .neq('kind', 'expense')
-        .lt('entry_date', end)
-        .order('id')
-        .range(a, b)
-    ),
-  ]);
-  return {
-    inputs: {
-      sales: sales.map((s) => ({ customer_id: s.customer_id, kind: toKind(s.kind), sale_date: s.sale_date, amount: num(s.amount) })),
-      payments: payments.map((p) => ({ customer_id: p.customer_id, kind: toKind(p.kind), payment_date: p.payment_date, amount: num(p.amount) })),
-      entries: entries.map(toBusinessEntry),
-      counts: before(counts),
-      cash: before(cash.list),
-    },
-    needsUpdate: cash.missing,
-  };
-}
-
-/** Net profit of the months with any business (empty months before the ledger started are not "estimated") */
-const profitOf = (months: ProfitMonth[]) => ({
-  amount: Math.round(months.reduce((s, m) => s + m.netProfit, 0) * 100) / 100,
-  months: months.length,
-  estimated: months.filter((m) => m.method === 'estimate').length,
-});
-
-/** The balance sheet at the end of the period, the position it started from, and the period's net profit */
-export async function getBalanceSheet(period: BalanceSheetPeriod): Promise<BalanceSheet> {
-  const [{ inputs, needsUpdate }, months] = await Promise.all([getBalanceSheetInputs(period.month), getProfitMonths(period.firstMonth, period.month)]);
-  return {
-    period,
-    end: buildPosition(period.month, inputs),
-    start: buildPosition(period.startMonth, inputs),
-    profit: months && profitOf(months.filter((m) => m.sales || m.purchases || m.expenses || m.customerReturns || m.vendorReturns)),
-    needsUpdate,
-  };
 }
 
 /** Sets (or clears, with null) a product's cost price */

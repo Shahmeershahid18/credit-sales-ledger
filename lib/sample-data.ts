@@ -1,4 +1,4 @@
-import { BusinessEntry, CashBalance, Customer, CreditSale, CustomerPrice, Material, Payment, StockCount, StockItem } from './types';
+import { BusinessEntry, Customer, CreditSale, CustomerPrice, Material, Payment, StockCount, StockItem } from './types';
 import { addDays, calculateDueDate, getTodayDateStr, shiftMonth } from './format';
 import { stockTotal } from './profit';
 
@@ -15,7 +15,6 @@ export function createSampleData(): {
   businessEntries: BusinessEntry[];
   stockCounts: StockCount[];
   customerPrices: CustomerPrice[];
-  cashBalances: CashBalance[];
 } {
   const today = getTodayDateStr();
   const daysAgo = (days: number) => addDays(today, -days);
@@ -152,7 +151,7 @@ export function createSampleData(): {
   const businessEntries: BusinessEntry[] = [];
   const entry = (kind: BusinessEntry['kind'], date: string, amount: number, category: string | null, notes: string | null) => {
     if (date > today) return;
-    businessEntries.push({ id: `bus-${businessEntries.length + 1}`, kind, entry_date: date, amount, category, months: null, notes, created_at: `${date}T09:00:00.000Z` });
+    businessEntries.push({ id: `bus-${businessEntries.length + 1}`, kind, entry_date: date, amount, category, notes, created_at: `${date}T09:00:00.000Z` });
   };
   entry('investment', dayOf(months[0], 1), 1500000, null, 'Starting capital');
   for (const m of months.slice(1)) {
@@ -162,17 +161,6 @@ export function createSampleData(): {
     entry('expense', dayOf(m, 15), 12000, 'Transport', 'Loader and fuel');
   }
   entry('withdrawal', dayOf(months[2], 28), 40000, null, 'Household');
-  entry('asset', dayOf(months[0], 3), 350000, 'Machinery', 'Cutting and bending machine');
-  entry('asset', dayOf(months[0], 3), 60000, 'Furniture and fittings', null);
-
-  // Cash in hand and bank at the end of the months that are counted
-  const cashBalances: CashBalance[] = months.slice(0, 3).map((m, i) => ({
-    month: m,
-    cash: [85000, 62000, 74500][i],
-    bank: [410000, 296000, 318000][i],
-    notes: null,
-    updated_at: `${dayOf(m, 28)}T18:00:00.000Z`,
-  }));
 
   // Month-end stock counts for the three months before this one; this month is not counted yet
   const ITEMS: (Omit<StockItem, 'quantity' | 'amount'> & { share: number })[] = [
@@ -214,5 +202,5 @@ export function createSampleData(): {
     s.cost_rate = own ?? COST_PRICES[s.material] ?? null;
   }
 
-  return { customers, sales, payments, materials, businessEntries, stockCounts, customerPrices, cashBalances };
+  return { customers, sales, payments, materials, businessEntries, stockCounts, customerPrices };
 }

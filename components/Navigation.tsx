@@ -19,7 +19,6 @@ import {
   TrendingUp,
   Receipt,
   Boxes,
-  Scale,
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { MobileTabs } from './MobileTabs';
@@ -52,14 +51,13 @@ const returnsItem: NavItem = { label: 'Returns', href: '/returns', icon: Undo2, 
 const profitItem: NavItem = { label: 'Profit & loss', href: '/profit', icon: TrendingUp, match: starts('/profit') };
 const expensesItem: NavItem = { label: 'Expenses', href: '/expenses', icon: Receipt, match: starts('/expenses') };
 const stockItem: NavItem = { label: 'Stock', href: '/stock', icon: Boxes, match: starts('/stock') };
-const balanceItem: NavItem = { label: 'Balance sheet', href: '/balance-sheet', icon: Scale, match: starts('/balance-sheet') };
 
 const sidebarSections: { title?: string; items: NavItem[] }[] = [
   { items: [dashboardItem] },
   { title: 'Sales', items: [customersItem, overdueItem] },
   { title: 'Purchases', items: [vendorsItem, billsItem] },
   { title: 'Reports', items: [reportItem, returnsItem] },
-  { title: 'Profit', items: [profitItem, balanceItem, expensesItem, stockItem] },
+  { title: 'Profit', items: [profitItem, expensesItem, stockItem] },
 ];
 
 const sidebarLink = (active: boolean) =>

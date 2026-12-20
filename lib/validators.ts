@@ -115,35 +115,17 @@ export const MaterialSchema = z.object({
   purchase_rate: optionalRate('Purchase rate cannot be negative'),
 });
 
-/** An expense, owner investment, owner withdrawal, asset or advance */
+/** An expense, owner investment or owner withdrawal */
 export const BusinessEntrySchema = z
   .object({
-    kind: z.enum(['expense', 'investment', 'withdrawal', 'asset', 'advance']),
+    kind: z.enum(['expense', 'investment', 'withdrawal']),
     entry_date: dateField,
     amount: z.coerce.number().positive('The amount must be greater than 0'),
     category: z.string().trim().max(60, 'The category is too long').nullish().transform((v) => v || null),
-    months: z.coerce.number().nullish(),
     notes: z.string().trim().max(200, 'The note is too long').nullish().transform((v) => v || null),
   })
   .refine((e) => e.kind !== 'expense' || e.category, { message: 'Please choose or type the expense category', path: ['category'] })
-  .refine((e) => e.kind !== 'asset' || e.category, { message: 'Please type what the asset is, e.g. Machinery', path: ['category'] })
-  .refine((e) => e.kind !== 'advance' || e.category, { message: 'Please type what the advance is for, e.g. Rent', path: ['category'] })
-  .refine((e) => e.kind !== 'advance' || (Number.isInteger(e.months) && e.months! >= 1 && e.months! <= 120), {
-    message: 'Please enter how many months the advance covers (1 to 120)',
-    path: ['months'],
-  })
-  .transform((e) => ({
-    ...e,
-    category: e.kind === 'investment' || e.kind === 'withdrawal' ? null : e.category,
-    months: e.kind === 'advance' ? e.months! : null,
-  }));
-
-/** The cash in hand and bank balance at the end of a month */
-export const CashBalanceSchema = z.object({
-  cash: z.coerce.number().min(0, 'Cash in hand cannot be below 0').max(1e12, 'The cash amount is too large'),
-  bank: z.coerce.number().min(-1e12, 'The bank amount is too large').max(1e12, 'The bank amount is too large'),
-  notes: z.string().trim().max(200, 'The note is too long').nullish().transform((v) => v || null),
-});
+  .transform((e) => (e.kind === 'expense' ? e : { ...e, category: null }));
 
 export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Please choose a valid month');
 

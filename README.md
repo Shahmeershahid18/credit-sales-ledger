@@ -44,8 +44,7 @@ login, and anything you add is lost when the server restarts. A banner in the ap
    13. `supabase/migrations/20261213000000_return_cost.sql` (the cost of the goods, saved with a customer return)
    14. `supabase/migrations/20261217000000_stock_taking_date.sql` (the stock taking date of a month-end count)
    15. `supabase/migrations/20261217010000_push_subscriptions.sql` (phones that get the daily notifications)
-   16. `supabase/migrations/20261220000000_balance_sheet.sql` (assets, advances, and month-end cash and bank)
-   17. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   16. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -157,21 +156,9 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   product's latest saved cost when the customer has none of their own. Statements never show it.
 - **Expenses** (`/expenses`): expenses with a category (rent, salaries…), owner **investment** (money put in)
   and owner **withdrawal** (money taken out), by month or year, with CSV export. Investment and withdrawals
-  are not income or expenses, so they never change profit. Also **assets** (machinery, containers…), which
-  never change profit, and **advances** (money paid ahead, like 8 months' rent): each month from the month it
-  was paid, one equal part of it is an expense of its category, shown as "Rent (advance)".
-- **Balance sheet** (`/balance-sheet?month=2026-11` or `?year=2026`, PDF at `/balance-sheet/pdf?…`): assets,
-  liabilities and capital at the end of a month, or of a year (December, or this month this year):
-  - Assets: cash in hand and bank balance (typed in on that page for each month), customer receivables, the
-    stock count (raw, semi-finished and finished; packing; waste), the assets entered, and what is left of
-    each advance. Liabilities: vendor payables. A party that is both a customer and a vendor is netted, as on
-    the dashboard. Cash and stock come from the latest month entered, and say so when it is an earlier month.
-  - Capital: investment − withdrawals. **Profit on balance sheet basis** = net assets − capital, at the start and
-    end of the period, next to the net profit the Profit & loss page shows for it.
-- In the database: `materials.cost_price`, `business_entries` (`kind` expense / investment / withdrawal / asset /
-  advance, and `months` for an advance), `stock_counts` (one per month: `count_date`, and the lines with their
-  category (`kind`) in `items`) and `cash_balances` (one per month). The calculation is in `lib/profit.ts` and
-  `lib/balance-sheet.ts`.
+  are not income or expenses, so they never change profit.
+- In the database: `materials.cost_price`, `business_entries` (`kind` expense / investment / withdrawal) and
+  `stock_counts` (one per month: `count_date`, and the lines with their category (`kind`) in `items`). The calculation is in `lib/profit.ts`.
 
 ## On a phone
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getAdvances, getBusinessEntries } from '@/lib/queries';
+import { getBusinessEntries } from '@/lib/queries';
 import { formatDate, formatMonth, formatRs, nextMonthStart } from '@/lib/format';
 import { ENTRY_TERMS, expensesByCategory } from '@/lib/profit';
 import { parseReportParams } from '@/lib/report-params';
@@ -12,72 +12,47 @@ import { StatCard } from '@/components/StatCard';
 import { CsvExportButton } from '@/components/CsvExportButton';
 import { TabNav } from '@/components/TabNav';
 import { EmptyState, PageHeader, buttonClass, cardClass } from '@/components/ui';
-import { ArrowDownToLine, ArrowUpFromLine, Pencil, Plus, Receipt, Scale, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Pencil, Plus, Receipt, Wallet } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Expenses' };
 
 interface ExpensesPageProps {
-  // ?month=YYYY-MM (default) or ?year=YYYY, ?type=expense|investment|withdrawal|assets (assets and advances)
+  // ?month=YYYY-MM (default) or ?year=YYYY, ?type=expense|investment|withdrawal
   searchParams: Promise<{ month?: string; year?: string; type?: string }>;
 }
 
-const TYPES = ['expense', 'investment', 'withdrawal', 'asset', 'advance'] as const;
-type TypeFilter = 'all' | 'expense' | 'investment' | 'withdrawal' | 'assets';
-const TYPE_TABS: { value: TypeFilter; label: string }[] = [
+const TYPES = ['expense', 'investment', 'withdrawal'] as const;
+const TYPE_TABS: { value: BusinessEntryKind | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'expense', label: 'Expenses' },
   { value: 'investment', label: 'Investment' },
   { value: 'withdrawal', label: 'Withdrawals' },
-  { value: 'assets', label: 'Assets & advances' },
 ];
-const matches = (kind: BusinessEntryKind, type: TypeFilter) =>
-  type === 'all' || kind === type || (type === 'assets' && (kind === 'asset' || kind === 'advance'));
 
 const KIND_STYLE: Record<BusinessEntryKind, string> = {
   expense: 'bg-rose-50 text-rose-700',
   investment: 'bg-emerald-50 text-emerald-700',
   withdrawal: 'bg-amber-50 text-amber-700',
-  asset: 'bg-sky-50 text-sky-700',
-  advance: 'bg-violet-50 text-violet-700',
 };
-
-const AMOUNT_STYLE: Record<BusinessEntryKind, string> = {
-  expense: 'text-rose-700',
-  investment: 'text-emerald-700',
-  withdrawal: 'text-zinc-900',
-  asset: 'text-zinc-900',
-  advance: 'text-zinc-900',
-};
-
-const entryTitle = (e: { kind: BusinessEntryKind; category: string | null; months: number | null }) =>
-  e.kind === 'investment'
-    ? 'Money put in'
-    : e.kind === 'withdrawal'
-      ? 'Money taken out'
-      : e.kind === 'advance'
-        ? `${e.category ?? 'Advance'} · ${e.months} ${e.months === 1 ? 'month' : 'months'}`
-        : (e.category ?? '');
 
 /** Expenses, money the owner put in and money the owner took out, by month or year */
 export default async function ExpensesPage({ searchParams }: ExpensesPageProps) {
   const raw = await searchParams;
   const { yearly, year, month, thisMonth, thisYear } = parseReportParams({ month: raw.month, year: raw.year });
-  const type = TYPE_TABS.find((t) => t.value === raw.type)?.value ?? 'all';
+  const type = (TYPES as readonly string[]).includes(raw.type ?? '') ? (raw.type as BusinessEntryKind) : 'all';
 
   const start = yearly ? `${year}-01-01` : `${month}-01`;
   const end = yearly ? `${year + 1}-01-01` : nextMonthStart(month);
-  const [all, advances] = await Promise.all([getBusinessEntries(start, end), getAdvances(end)]);
-  const entries = all.filter((e) => matches(e.kind, type));
+  const all = await getBusinessEntries(start, end);
+  const entries = type === 'all' ? all : all.filter((e) => e.kind === type);
 
   const sumOf = (kind: BusinessEntryKind) => all.filter((e) => e.kind === kind).reduce((s, e) => s + e.amount, 0);
+  const expenses = sumOf('expense');
   const invested = sumOf('investment');
   const withdrawn = sumOf('withdrawal');
-  // Every month of the period has the same "YYYY" or "YYYY-MM" prefix, so one call covers a year too.
-  // Advances paid earlier are in it too: their part for this period is an expense.
-  const categories = expensesByCategory(yearly ? String(year) : month, [...all.filter((e) => e.kind !== 'advance'), ...advances]);
-  const expenses = categories.reduce((s, c) => s + c.amount, 0);
-  const fromAdvances = categories.filter((c) => c.category.endsWith('(advance)')).reduce((s, c) => s + c.amount, 0);
+  // Every month of the period has the same "YYYY" or "YYYY-MM" prefix, so one call covers a year too
+  const categories = expensesByCategory(yearly ? String(year) : month, all);
   const shownTotal = entries.reduce((s, e) => s + e.amount, 0);
 
   const periodParam = yearly ? `year=${year}` : `month=${month}`;
@@ -92,7 +67,6 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
   const typeQuery = type === 'all' ? undefined : `type=${type}`;
   const periodName = yearly ? `${year}${year === thisYear ? ' so far' : ''}` : formatMonth(month);
   const newHref = (k: BusinessEntryKind) => `/expenses/new${k === 'expense' ? '' : `?type=${k}`}`;
-  const addKind: BusinessEntryKind = type === 'all' ? 'expense' : type === 'assets' ? 'asset' : type;
 
   return (
     <div className="space-y-6">
@@ -114,9 +88,9 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
               rows={entries.map((e) => [e.entry_date, ENTRY_TERMS[e.kind].label, e.category ?? '', e.notes ?? '', e.amount])}
               disabled={entries.length === 0}
             />
-            <Link href={newHref(addKind)} className={buttonClass('primary')}>
+            <Link href={newHref(type === 'all' ? 'expense' : type)} className={buttonClass('primary')}>
               <Plus className="w-4 h-4" />
-              Add {ENTRY_TERMS[addKind].one}
+              {type === 'investment' ? 'Add investment' : type === 'withdrawal' ? 'Add withdrawal' : 'Add expense'}
             </Link>
           </>
         }
@@ -131,23 +105,10 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
             { label: 'Yearly', href: href({ period: `year=${year}` }), active: yearly },
           ]}
         />
-        <Link
-          href={`/balance-sheet?${periodParam}`}
-          className="text-sm font-medium text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1"
-        >
-          <Scale className="w-4 h-4" />
-          Balance sheet
-        </Link>
       </div>
 
       <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-        <StatCard
-          label="Expenses"
-          value={formatRs(expenses)}
-          icon={Receipt}
-          variant={expenses > 0 ? 'danger' : 'default'}
-          subtext={fromAdvances > 0 ? `${formatRs(fromAdvances)} of it from advances` : 'Taken off your profit'}
-        />
+        <StatCard label="Expenses" value={formatRs(expenses)} icon={Receipt} variant={expenses > 0 ? 'danger' : 'default'} subtext="Taken off your profit" />
         <StatCard label="Owner investment" value={formatRs(invested)} icon={ArrowDownToLine} subtext="Money you put in (not income)" />
         <StatCard
           label="Owner withdrawals"
@@ -171,7 +132,7 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
             <EmptyState
               icon={<Wallet className="w-5 h-5" />}
               title={`Nothing recorded in ${periodName}`}
-              description="Record rent, salaries, bills and other costs as expenses, money you put in or take out as investment or withdrawal, and machinery or rent paid ahead as an asset or advance."
+              description="Record rent, salaries, bills and other costs as expenses, and money you put in or take out as investment or withdrawal."
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   {TYPES.map((k) => (
@@ -190,14 +151,18 @@ export default async function ExpensesPage({ searchParams }: ExpensesPageProps) 
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${KIND_STYLE[e.kind]}`}>{ENTRY_TERMS[e.kind].label}</span>
-                      <span className="text-sm font-medium text-zinc-900">{entryTitle(e)}</span>
+                      <span className="text-sm font-medium text-zinc-900">{e.category ?? (e.kind === 'investment' ? 'Money put in' : 'Money taken out')}</span>
                     </p>
                     <p className="mt-0.5 text-xs text-zinc-500 truncate">
                       {formatDate(e.entry_date)}
                       {e.notes && ` · ${e.notes}`}
                     </p>
                   </div>
-                  <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${AMOUNT_STYLE[e.kind]}`}>
+                  <span
+                    className={`text-sm font-semibold tabular-nums whitespace-nowrap ${
+                      e.kind === 'expense' ? 'text-rose-700' : e.kind === 'investment' ? 'text-emerald-700' : 'text-zinc-900'
+                    }`}
+                  >
                     {formatRs(e.amount)}
                   </span>
                   <Link
