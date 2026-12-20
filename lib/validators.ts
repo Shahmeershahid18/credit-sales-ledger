@@ -129,6 +129,12 @@ export const BusinessEntrySchema = z
 
 export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Please choose a valid month');
 
+/** Cash and bank and machinery at the end of a month (Financial position page) */
+export const OwnerFiguresSchema = z.object({
+  cash_bank: z.coerce.number().min(-1e12, 'The cash and bank amount is too large').max(1e12, 'The cash and bank amount is too large'),
+  machinery: z.coerce.number().min(0, 'Machinery cannot be below 0').max(1e12, 'The machinery amount is too large'),
+});
+
 /** The stock in hand at the end of a month, line by line */
 export const StockCountSchema = z.object({
   count_date: z

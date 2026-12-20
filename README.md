@@ -44,7 +44,9 @@ login, and anything you add is lost when the server restarts. A banner in the ap
    13. `supabase/migrations/20261213000000_return_cost.sql` (the cost of the goods, saved with a customer return)
    14. `supabase/migrations/20261217000000_stock_taking_date.sql` (the stock taking date of a month-end count)
    15. `supabase/migrations/20261217010000_push_subscriptions.sql` (phones that get the daily notifications)
-   16. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
+   16. `supabase/migrations/20261221000000_financial_position.sql` (cash and bank and machinery for the
+       financial position report)
+   17. Optional sample data: `supabase/seed.sql` (added to the first admin's ledger)
 5. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings → API keys).
    The service role key is a secret used only on the server; never commit it.
@@ -157,6 +159,25 @@ login, and anything you add is lost when the server restarts. A banner in the ap
 - **Expenses** (`/expenses`): expenses with a category (rent, salaries…), owner **investment** (money put in)
   and owner **withdrawal** (money taken out), by month or year, with CSV export. Investment and withdrawals
   are not income or expenses, so they never change profit.
+- **Financial position** (`/financial-position?month=2026-11`): the one-page Business Financial Position
+  Report, on the page and as a PDF (`/financial-position/pdf?…`, same parameters):
+  1. *Business performance* for the year to date (the default), the month alone (`&range=month`) or since the
+     ledger's first month (`&range=all`): sales, returns, average monthly sales, collections, purchases, payments
+     to suppliers, cost of goods sold, gross profit and margin, expenses and net profit per records. The cost
+     of goods sold is opening stock + purchases − closing stock when the month before the period and the
+     reporting month are both counted, else each month's own figure, as on the Profit page.
+  2. *Assets and liabilities* at the end of the month: cash and bank, customer receivables, stock and empty
+     drums and cans (packing material) from the latest stock count, machinery, and vendor payables. A party
+     that is both customer and vendor counts once, its two sides netted, as on the dashboard.
+  3. *Capital position*: investment − withdrawals, net assets, the profit or loss on balance sheet basis (net
+     assets − capital, to date) against the profit per records from the ledger's first month, and the
+     unreconciled difference.
+  4. and 5. *Observations* and *next steps*, written from the figures (margin, recovery, what is missing).
+  Cash and bank and machinery are typed in on the page for the end of each month (stored in
+  `month_end_figures`); a month without its own uses the latest before it, and the report says so.
+  Each month's figures can be changed or removed, from the form or from the list of saved months under it.
+  Every figure on the page links to where it comes from (report, returns, stock count, expenses, customers,
+  vendors, cost prices), where it is entered, changed or deleted. The calculation is in `lib/financial-position.ts`.
 - In the database: `materials.cost_price`, `business_entries` (`kind` expense / investment / withdrawal) and
   `stock_counts` (one per month: `count_date`, and the lines with their category (`kind`) in `items`). The calculation is in `lib/profit.ts`.
 

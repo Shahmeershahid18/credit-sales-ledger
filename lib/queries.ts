@@ -24,6 +24,7 @@ import {
 } from './store';
 import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { toStockKind } from './stock';
+import { buildFinancialReport, periodStart, type FinancialReport, type ReportRange } from './financial-position';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -45,6 +46,7 @@ import {
   MonthlyReport,
   OverdueAgingBucket,
   OpeningBalance,
+  OwnerFigures,
   PartyEntryType,
   PartyLedger,
   PartyStatement,
@@ -848,7 +850,7 @@ export async function getCustomerSaleOptions(customerId: string, kind: ContactKi
 type MaterialRow = Database['public']['Tables']['materials']['Row'];
 type MaterialInput = { name: string; unit: string; rate: number | null; purchase_rate: number | null };
 
-const LATEST_MIGRATION = 'supabase/migrations/20261217000000_stock_taking_date.sql';
+const LATEST_MIGRATION = 'supabase/migrations/20261221000000_financial_position.sql';
 
 /**
  * True when a PostgREST error means a table or column from a newer migration is missing
@@ -2264,6 +2266,182 @@ export async function deleteBusinessEntry(id: string): Promise<void> {
   if (!UUID_RE.test(id)) return;
   const { error } = await ctx.db.from('business_entries').delete().eq('id', id).eq('owner_id', ctx.ownerId);
   if (error) throw schemaError(error);
+}
+
+// ---------------------------------------------------------------------------
+// Financial position report
+// ---------------------------------------------------------------------------
+
+type OwnerFiguresRow = Database['public']['Tables']['month_end_figures']['Row'];
+
+const toOwnerFigures = (r: OwnerFiguresRow): OwnerFigures => ({
+  month: r.month.slice(0, 7),
+  cash_bank: num(r.cash_bank),
+  machinery: num(r.machinery),
+  updated_at: r.updated_at,
+});
+
+/** Every month's cash and bank and machinery, as the owner typed them, newest first */
+export async function getOwnerFigures(): Promise<OwnerFigures[]> {
+  const ctx = await getCtx();
+  if (!ctx) return [...getDemoData().ownerFigures].sort((a, b) => b.month.localeCompare(a.month));
+  const rows = await fetchAll((a, b) =>
+    ctx.db.from('month_end_figures').select('*').eq('owner_id', ctx.ownerId).order('month', { ascending: false }).order('id').range(a, b)
+  );
+  return rows.map(toOwnerFigures);
+}
+
+/** Saves (or replaces) the cash and bank and machinery at the end of `month` (YYYY-MM) */
+export async function saveOwnerFigures(month: string, input: { cash_bank: number; machinery: number }): Promise<void> {
+  const ctx = await getCtx();
+  const updated_at = new Date().toISOString();
+  if (!ctx) {
+    const list = getDemoData().ownerFigures;
+    const existing = list.find((f) => f.month === month);
+    if (existing) Object.assign(existing, input, { updated_at });
+    else list.push({ month, ...input, updated_at });
+    return;
+  }
+  const { error } = await ctx.db
+    .from('month_end_figures')
+    .upsert({ owner_id: ctx.ownerId, month: monthStart(month), ...input, updated_at }, { onConflict: 'owner_id,month' });
+  if (error) throw schemaError(error);
+}
+
+export async function deleteOwnerFigures(month: string): Promise<void> {
+  const ctx = await getCtx();
+  if (!ctx) {
+    const list = getDemoData().ownerFigures;
+    const index = list.findIndex((f) => f.month === month);
+    if (index >= 0) list.splice(index, 1);
+    return;
+  }
+  const { error } = await ctx.db.from('month_end_figures').delete().eq('owner_id', ctx.ownerId).eq('month', monthStart(month));
+  if (error) throw schemaError(error);
+}
+
+/** The ledger's first month with a sale, purchase, payment, expense or stock count (opening balances aside) */
+async function firstActivityMonth(): Promise<string | null> {
+  const ctx = await getCtx();
+  if (!ctx) {
+    const d = getDemoData();
+    const dates = [
+      ...d.sales.filter((s) => !s.is_opening).map((s) => s.sale_date),
+      ...d.payments.filter((p) => !p.is_opening).map((p) => p.payment_date),
+      ...d.businessEntries.map((e) => e.entry_date),
+      ...d.stockCounts.map((c) => `${c.month}-01`),
+    ].sort();
+    return dates[0]?.slice(0, 7) ?? null;
+  }
+  const { db, ownerId } = ctx;
+  const first = async (query: PromiseLike<{ data: Record<string, string>[] | null; error: { message: string; code?: string } | null }>, column: string) => {
+    const { data, error } = await query;
+    if (error) throw schemaError(error);
+    return data?.[0]?.[column] ?? null;
+  };
+  const dates = await Promise.all([
+    first(db.from('credit_sales').select('sale_date').eq('owner_id', ownerId).eq('is_opening', false).order('sale_date').limit(1), 'sale_date'),
+    first(db.from('payments').select('payment_date').eq('owner_id', ownerId).eq('is_opening', false).order('payment_date').limit(1), 'payment_date'),
+    first(db.from('business_entries').select('entry_date').eq('owner_id', ownerId).order('entry_date').limit(1), 'entry_date'),
+    first(db.from('stock_counts').select('month').eq('owner_id', ownerId).order('month').limit(1), 'month'),
+  ]);
+  const found = dates.filter((d): d is string => Boolean(d)).sort();
+  return found[0]?.slice(0, 7) ?? null;
+}
+
+/**
+ * The financial position report for `month` (YYYY-MM): performance over the month or the
+ * year to date, assets and liabilities at its end, and the capital position. Null before the
+ * profit migration. The period: the month, the year to date or since the ledger's first month. `needsUpdate`: the financial-position migration has not been run, so cash
+ * and bank and machinery cannot be saved yet. `savedFigures`: every month's typed figures, newest first.
+ */
+export async function getFinancialReport(
+  month: string,
+  range: ReportRange
+): Promise<{ report: FinancialReport; savedFigures: OwnerFigures[]; needsUpdate: boolean } | null> {
+  const thisMonth = getCurrentMonthStr();
+  const firstMonth = (await firstActivityMonth()) ?? month;
+  const from = periodStart(month, range, firstMonth);
+  const profitFrom = firstMonth < from ? firstMonth : from;
+  const end = nextMonthStart(month);
+  const ctx = await getCtx();
+
+  const [profitMonths, counts, figures] = await Promise.all([
+    getProfitMonths(profitFrom, month),
+    getStockCounts(),
+    getOwnerFigures().then(
+      (list) => ({ list, missing: false }),
+      (err) => {
+        if (err instanceof SchemaUpdateError) return { list: [] as OwnerFigures[], missing: true };
+        throw err;
+      }
+    ),
+  ]);
+  if (!profitMonths) return null;
+
+  let sales: { customer_id: string; kind: ContactKind; sale_date: string; amount: number }[];
+  let payments: { customer_id: string; kind: ContactKind; payment_date: string; amount: number; method: PaymentMethod; is_opening: boolean }[];
+  let entries: { kind: BusinessEntryKind; entry_date: string; amount: number }[];
+  if (!ctx) {
+    const d = getDemoData();
+    sales = d.sales;
+    payments = d.payments.map((p) => ({ ...p, is_opening: Boolean(p.is_opening) }));
+    entries = d.businessEntries;
+  } else {
+    const { db, ownerId } = ctx;
+    const [s, p, e] = await Promise.all([
+      fetchAll((a, b) =>
+        db.from('credit_sales').select('id, customer_id, kind, sale_date, amount').eq('owner_id', ownerId).lt('sale_date', end).order('id').range(a, b)
+      ),
+      fetchAll((a, b) =>
+        db
+          .from('payments')
+          .select('id, customer_id, kind, payment_date, amount, method, is_opening')
+          .eq('owner_id', ownerId)
+          .lt('payment_date', end)
+          .order('id')
+          .range(a, b)
+      ),
+      fetchAll((a, b) =>
+        db
+          .from('business_entries')
+          .select('id, kind, entry_date, amount')
+          .eq('owner_id', ownerId)
+          .neq('kind', 'expense')
+          .lt('entry_date', end)
+          .order('id')
+          .range(a, b)
+      ),
+    ]);
+    sales = s.map((x) => ({ customer_id: x.customer_id, kind: toKind(x.kind), sale_date: x.sale_date, amount: num(x.amount) }));
+    payments = p.map((x) => ({
+      customer_id: x.customer_id,
+      kind: toKind(x.kind),
+      payment_date: x.payment_date,
+      amount: num(x.amount),
+      method: toPaymentMethod(x.method),
+      is_opening: Boolean(x.is_opening),
+    }));
+    entries = e.map((x) => ({ kind: toEntryKind(x.kind), entry_date: x.entry_date, amount: num(x.amount) }));
+  }
+
+  return {
+    report: buildFinancialReport({
+      month,
+      range,
+      firstMonth,
+      thisMonth,
+      today: getTodayDateStr(),
+      profitMonths,
+      sales,
+      payments,
+      entries,
+      counts: counts.filter((c) => c.month <= month),
+      figures: figures.list.filter((f) => f.month <= month),
+    }),
+    savedFigures: figures.list,
+    needsUpdate: figures.missing,
+  };
 }
 
 /** Every month-end stock count, newest first */

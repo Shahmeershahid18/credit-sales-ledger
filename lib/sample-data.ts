@@ -1,4 +1,4 @@
-import { BusinessEntry, Customer, CreditSale, CustomerPrice, Material, Payment, StockCount, StockItem } from './types';
+import { BusinessEntry, Customer, CreditSale, CustomerPrice, Material, OwnerFigures, Payment, StockCount, StockItem } from './types';
 import { addDays, calculateDueDate, getTodayDateStr, shiftMonth } from './format';
 import { stockTotal } from './profit';
 
@@ -15,6 +15,7 @@ export function createSampleData(): {
   businessEntries: BusinessEntry[];
   stockCounts: StockCount[];
   customerPrices: CustomerPrice[];
+  ownerFigures: OwnerFigures[];
 } {
   const today = getTodayDateStr();
   const daysAgo = (days: number) => addDays(today, -days);
@@ -202,5 +203,13 @@ export function createSampleData(): {
     s.cost_rate = own ?? COST_PRICES[s.material] ?? null;
   }
 
-  return { customers, sales, payments, materials, businessEntries, stockCounts, customerPrices };
+  // Cash and bank, and machinery, at the end of the months that are counted
+  const ownerFigures: OwnerFigures[] = months.slice(0, 3).map((m, i) => ({
+    month: m,
+    cash_bank: [495000, 358000, 392500][i],
+    machinery: 350000,
+    updated_at: `${dayOf(m, 28)}T18:00:00.000Z`,
+  }));
+
+  return { customers, sales, payments, materials, businessEntries, stockCounts, customerPrices, ownerFigures };
 }

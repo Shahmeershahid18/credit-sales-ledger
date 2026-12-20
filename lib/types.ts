@@ -134,6 +134,17 @@ export type StockItem = {
 };
 
 /** The stock in hand at the end of a month: the closing stock of that month */
+/**
+ * Figures the app does not keep, typed in by the owner for the end of a month (Financial
+ * position page). A month without its own uses the latest month entered before it.
+ */
+export type OwnerFigures = {
+  month: string; // YYYY-MM
+  cash_bank: number; // cash in hand and in the bank; below 0 when the bank is overdrawn
+  machinery: number; // machinery and manufacturing containers
+  updated_at: string;
+};
+
 export type StockCount = {
   id: string;
   month: string; // YYYY-MM
