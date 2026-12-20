@@ -110,17 +110,29 @@ export type CustomerPriceRow = {
 // Profit and loss
 // ---------------------------------------------------------------------------
 
-// expense: lowers net profit; investment / withdrawal: owner's money in or out, not profit
-export type BusinessEntryKind = 'expense' | 'investment' | 'withdrawal';
+// expense: lowers net profit; investment / withdrawal: owner's money in or out, not profit;
+// asset: machinery and other things the business owns; advance: paid ahead for later months
+// (e.g. rent), used up in equal parts as that category's expense (see advanceUsedIn in lib/profit.ts)
+export type BusinessEntryKind = 'expense' | 'investment' | 'withdrawal' | 'asset' | 'advance';
 
 export type BusinessEntry = {
   id: string;
   kind: BusinessEntryKind;
   entry_date: string; // YYYY-MM-DD
   amount: number;
-  category: string | null; // expenses: rent, salaries…
+  category: string | null; // expenses: rent, salaries…; assets: what it is; advances: what it is for
+  months: number | null; // advances: the months it covers, from the month it was paid
   notes: string | null;
   created_at: string;
+};
+
+/** The cash in hand and bank balance at the end of a month, as the owner counted them */
+export type CashBalance = {
+  month: string; // YYYY-MM
+  cash: number;
+  bank: number; // below 0 when overdrawn
+  notes: string | null;
+  updated_at: string;
 };
 
 /** One line of a stock count. wip: semi-finished goods; the categories are described in lib/stock.ts */

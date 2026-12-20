@@ -1,5 +1,6 @@
 import {
   BusinessEntry,
+  CashBalance,
   CustomerPrice,
   StockCount,
   Customer,
@@ -44,13 +45,14 @@ type DemoData = {
   businessEntries: BusinessEntry[];
   stockCounts: StockCount[];
   customerPrices: CustomerPrice[];
+  cashBalances: CashBalance[];
 };
 
 const globalStore = globalThis as typeof globalThis & { __ledgerDemoData?: DemoData };
 
 export function getDemoData(): DemoData {
-  // A store from before profit tracking (kept across a hot reload) is replaced
-  if (!globalStore.__ledgerDemoData?.customerPrices) {
+  // A store from before the balance sheet (kept across a hot reload) is replaced
+  if (!globalStore.__ledgerDemoData?.cashBalances) {
     globalStore.__ledgerDemoData = createSampleData();
   }
   return globalStore.__ledgerDemoData;

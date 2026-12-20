@@ -10,6 +10,7 @@ import {
   LogOut,
   LucideIcon,
   Receipt,
+  Scale,
   Tags,
   TrendingUp,
   Undo2,
@@ -47,6 +48,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Profit',
     items: [
       { label: 'Profit & loss', href: '/profit', icon: TrendingUp, tone: 'bg-emerald-50 text-emerald-700' },
+      { label: 'Balance sheet', href: '/balance-sheet', icon: Scale, tone: 'bg-emerald-50 text-emerald-700' },
       { label: 'Expenses', href: '/expenses', icon: Receipt, tone: 'bg-emerald-50 text-emerald-700' },
       { label: 'Stock', href: '/stock', icon: Boxes, tone: 'bg-emerald-50 text-emerald-700' },
       { label: 'Cost prices', href: '/profit/cost-prices', icon: Tags, tone: 'bg-emerald-50 text-emerald-700' },

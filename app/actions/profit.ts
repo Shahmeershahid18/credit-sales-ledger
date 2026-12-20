@@ -1,10 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { BusinessEntrySchema, CostPriceSchema, CustomerPricesSchema, MonthSchema, StockCountSchema, firstIssue } from '@/lib/validators';
+import { BusinessEntrySchema, CashBalanceSchema, CostPriceSchema, CustomerPricesSchema, MonthSchema, StockCountSchema, firstIssue } from '@/lib/validators';
 import {
   createBusinessEntry,
   deleteBusinessEntry,
+  deleteCashBalance,
+  saveCashBalance,
   deleteStockCount,
   getCustomerPriceList,
   saveCustomerPrices,
@@ -23,10 +25,10 @@ const failure = (err: unknown, fallback: string): Result => ({
   error: err instanceof Error ? err.message : fallback,
 });
 
-/** Adds an expense, owner investment or withdrawal, or corrects one (with `id`) */
+/** Adds an expense, owner investment or withdrawal, asset or advance, or corrects one (with `id`) */
 export async function saveBusinessEntryAction(
   id: string | null,
-  input: { kind: string; entry_date: string; amount: string | number; category?: string | null; notes?: string | null }
+  input: { kind: string; entry_date: string; amount: string | number; category?: string | null; months?: number | null; notes?: string | null }
 ): Promise<Result> {
   try {
     await requireUser();
@@ -85,6 +87,29 @@ export async function deleteStockCountAction(month: string): Promise<Result> {
     return { success: true };
   } catch (err) {
     return failure(err, 'Failed to delete the stock count');
+  }
+}
+
+/** Saves the cash in hand and bank balance at the end of `month` (YYYY-MM); both empty removes it */
+export async function saveCashBalanceAction(
+  month: string,
+  input: { cash: string | number; bank: string | number; notes?: string | null }
+): Promise<Result> {
+  try {
+    await requireUser();
+    const m = MonthSchema.safeParse(month);
+    if (!m.success) return { success: false, error: firstIssue(m.error) };
+    if (String(input.cash).trim() === '' && String(input.bank).trim() === '') {
+      await deleteCashBalance(m.data);
+    } else {
+      const parsed = CashBalanceSchema.safeParse({ ...input, cash: input.cash || 0, bank: input.bank || 0 });
+      if (!parsed.success) return { success: false, error: firstIssue(parsed.error) };
+      await saveCashBalance(m.data, parsed.data);
+    }
+    revalidatePath('/', 'layout');
+    return { success: true };
+  } catch (err) {
+    return failure(err, 'Failed to save the cash and bank balance');
   }
 }
 
