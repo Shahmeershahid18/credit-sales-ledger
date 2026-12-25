@@ -142,6 +142,7 @@ export type OwnerFigures = {
   month: string; // YYYY-MM
   cash_bank: number; // cash in hand and in the bank; below 0 when the bank is overdrawn
   machinery: number; // machinery and manufacturing containers
+  prepaid: number; // paid in advance, not used up yet (advance rent and the like)
   updated_at: string;
 };
 

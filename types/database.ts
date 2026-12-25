@@ -300,9 +300,9 @@ export type Database = {
         Relationships: [];
       };
       month_end_figures: {
-        Row: { id: string; owner_id: string; month: string; cash_bank: number; machinery: number; created_at: string; updated_at: string };
-        Insert: { id?: string; owner_id?: string; month: string; cash_bank?: number; machinery?: number; created_at?: string; updated_at?: string };
-        Update: { id?: string; owner_id?: string; month?: string; cash_bank?: number; machinery?: number; created_at?: string; updated_at?: string };
+        Row: { id: string; owner_id: string; month: string; cash_bank: number; machinery: number; prepaid: number; created_at: string; updated_at: string };
+        Insert: { id?: string; owner_id?: string; month: string; cash_bank?: number; machinery?: number; prepaid?: number; created_at?: string; updated_at?: string };
+        Update: { id?: string; owner_id?: string; month?: string; cash_bank?: number; machinery?: number; prepaid?: number; created_at?: string; updated_at?: string };
         Relationships: [];
       };
       stock_counts: {

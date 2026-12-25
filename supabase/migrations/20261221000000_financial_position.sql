@@ -3,6 +3,7 @@
 --
 --   cash_bank  cash in hand and in the bank (below 0 when the bank account is overdrawn)
 --   machinery  machinery and manufacturing containers
+--   prepaid    paid in advance and not used up yet at the month end (advance rent and the like): an asset
 --
 -- Stock, and empty drums and cans (packing material), come from the month's stock count.
 --
@@ -16,10 +17,14 @@ create table if not exists month_end_figures (
   month       date not null check (extract(day from month) = 1), -- first day of the month
   cash_bank   numeric(14,2) not null default 0,
   machinery   numeric(14,2) not null default 0 check (machinery >= 0),
+  prepaid     numeric(14,2) not null default 0 check (prepaid >= 0),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   unique (owner_id, month)
 );
+
+-- For a database that ran this file before prepaid was added
+alter table month_end_figures add column if not exists prepaid numeric(14,2) not null default 0 check (prepaid >= 0);
 
 alter table month_end_figures enable row level security;
 

@@ -81,6 +81,7 @@ export type Position = {
   stockPacking: number; // empty drums, cans and other packing material
   stockWaste: number;
   machinery: number;
+  prepaid: number; // paid in advance, not used up yet (advance rent and the like)
   totalAssets: number;
   payables: number;
   payableParties: number;
@@ -195,9 +196,10 @@ export function buildPosition(input: FinancialInputs): Position {
 
   const cashBank = figures?.cash_bank ?? 0;
   const machinery = figures?.machinery ?? 0;
+  const prepaid = figures?.prepaid ?? 0;
   const receivables = sum(owed.filter((b) => b > 0));
   const payables = sum(owed.filter((b) => b < 0).map((b) => -b));
-  const totalAssets = sum([cashBank, receivables, stockGoods, stockPacking, stockWaste, machinery]);
+  const totalAssets = sum([cashBank, receivables, stockGoods, stockPacking, stockWaste, machinery, prepaid]);
   const netAssets = round2(totalAssets - payables);
   const entries = input.entries.filter((e) => e.entry_date < end);
   const invested = sum(entries.filter((e) => e.kind === 'investment').map((e) => e.amount));
@@ -215,6 +217,7 @@ export function buildPosition(input: FinancialInputs): Position {
     stockPacking,
     stockWaste,
     machinery,
+    prepaid,
     totalAssets,
     payables,
     payableParties: owed.filter((b) => b < 0).length,
@@ -355,6 +358,12 @@ export function reportTables(report: FinancialReport): ReportTable[] {
       warn: !b.figures,
       href: '#figures',
     },
+    {
+      label: 'Prepaid expenses (advance rent)',
+      amount: b.prepaid,
+      note: [b.figures ? from(b.figures) : 'Not entered', 'paid ahead, not used up yet'].filter(Boolean).join('; '),
+      href: '#figures',
+    },
     { label: 'TOTAL ASSETS', amount: b.totalAssets, style: 'total' },
     {
       label: 'Less: vendor payables',
@@ -464,7 +473,7 @@ export function reportNextSteps(report: FinancialReport): ReportPoint[] {
     ]);
   }
   if (!b.figures || b.figures.month !== month) {
-    steps.push([{ text: 'Enter ' }, { text: 'cash and bank', bold: true }, { text: ` and machinery for ${formatMonth(month)} on the Financial position page.` }]);
+    steps.push([{ text: 'Enter ' }, { text: 'cash and bank', bold: true }, { text: `, machinery and prepaid (advance rent) for ${formatMonth(month)} on the Financial position page.` }]);
   }
   if (p.uncosted > 0) steps.push([{ text: 'Set ' }, { text: 'cost prices', bold: true }, { text: ' for the products sold without one.' }]);
   if (b.receivables > 0) steps.push([{ text: 'List customers who owe money, with the age of each due (Overdue page), and follow up the oldest first.' }]);

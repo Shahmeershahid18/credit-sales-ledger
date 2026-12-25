@@ -2278,21 +2278,25 @@ const toOwnerFigures = (r: OwnerFiguresRow): OwnerFigures => ({
   month: r.month.slice(0, 7),
   cash_bank: num(r.cash_bank),
   machinery: num(r.machinery),
+  prepaid: num(r.prepaid),
   updated_at: r.updated_at,
 });
 
-/** Every month's cash and bank and machinery, as the owner typed them, newest first */
+/** Every month's cash and bank, machinery and prepaid, as the owner typed them, newest first */
 export async function getOwnerFigures(): Promise<OwnerFigures[]> {
   const ctx = await getCtx();
   if (!ctx) return [...getDemoData().ownerFigures].sort((a, b) => b.month.localeCompare(a.month));
   const rows = await fetchAll((a, b) =>
-    ctx.db.from('month_end_figures').select('*').eq('owner_id', ctx.ownerId).order('month', { ascending: false }).order('id').range(a, b)
+    ctx.db
+      .from('month_end_figures')
+      .select('id, owner_id, month, cash_bank, machinery, prepaid, created_at, updated_at')
+      .eq('owner_id', ctx.ownerId).order('month', { ascending: false }).order('id').range(a, b)
   );
   return rows.map(toOwnerFigures);
 }
 
-/** Saves (or replaces) the cash and bank and machinery at the end of `month` (YYYY-MM) */
-export async function saveOwnerFigures(month: string, input: { cash_bank: number; machinery: number }): Promise<void> {
+/** Saves (or replaces) the cash and bank, machinery and prepaid at the end of `month` (YYYY-MM) */
+export async function saveOwnerFigures(month: string, input: { cash_bank: number; machinery: number; prepaid: number }): Promise<void> {
   const ctx = await getCtx();
   const updated_at = new Date().toISOString();
   if (!ctx) {

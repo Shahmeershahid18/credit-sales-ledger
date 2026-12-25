@@ -102,7 +102,7 @@ export default async function FinancialPositionPage({ searchParams }: FinancialP
         <p className={`${cardClass} p-4 text-sm text-amber-800 flex gap-2.5`}>
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            To enter cash and bank and machinery, the database needs an update. Run <code className="font-mono text-xs">{MIGRATION}</code> in the
+            To enter cash and bank, machinery and prepaid (advance rent), the database needs an update. Run <code className="font-mono text-xs">{MIGRATION}</code> in the
             Supabase SQL Editor, then reload this page. Everything else below is already up to date.
           </span>
         </p>

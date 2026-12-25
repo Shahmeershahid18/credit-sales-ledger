@@ -16,23 +16,26 @@ interface OwnerFiguresFormProps {
   earlier: OwnerFigures | null; // the latest entered before it: fills the form until this month has its own
 }
 
-/** Cash and bank and machinery at the end of a month: the figures the app does not keep */
+/** Cash and bank, machinery and prepaid at the end of a month: the figures the app does not keep */
 export function OwnerFiguresForm({ month, saved, earlier }: OwnerFiguresFormProps) {
   const router = useRouter();
   const start = saved ?? earlier;
   const [cashBank, setCashBank] = useState(start ? String(start.cash_bank) : '');
   const [machinery, setMachinery] = useState(start ? String(start.machinery) : '');
+  const [prepaid, setPrepaid] = useState(start ? String(start.prepaid) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   // Until the month has its own figures, saving the ones carried over is a change too
-  const changed = !saved ? cashBank !== '' || machinery !== '' : cashBank !== String(saved.cash_bank) || machinery !== String(saved.machinery);
+  const changed = !saved
+    ? cashBank !== '' || machinery !== '' || prepaid !== ''
+    : cashBank !== String(saved.cash_bank) || machinery !== String(saved.machinery) || prepaid !== String(saved.prepaid);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
-    const result = await saveOwnerFiguresAction(month, { cash_bank: cashBank, machinery }).catch(actionFailed);
+    const result = await saveOwnerFiguresAction(month, { cash_bank: cashBank, machinery, prepaid }).catch(actionFailed);
     setBusy(false);
     if (!result.success) return setError(result.error);
     setDone(true);
@@ -71,12 +74,15 @@ export function OwnerFiguresForm({ month, saved, earlier }: OwnerFiguresFormProp
   return (
     <form onSubmit={submit} className="space-y-3" noValidate>
       <FormError message={error} />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-2 gap-3 items-end">
         <Field label="Cash and bank" htmlFor="cash_bank">
           {money('cash_bank', cashBank, setCashBank)}
         </Field>
         <Field label="Machinery and containers" htmlFor="machinery">
           {money('machinery', machinery, setMachinery)}
+        </Field>
+        <Field label="Prepaid (advance rent)" htmlFor="prepaid">
+          {money('prepaid', prepaid, setPrepaid)}
         </Field>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -96,6 +102,7 @@ export function OwnerFiguresForm({ month, saved, earlier }: OwnerFiguresFormProp
           : earlier
           ? `Not saved for ${formatMonth(month)} yet: the report uses ${formatMonth(earlier.month)}'s figures, filled in here. Change them if needed and save.`
           : `Cash in hand and in the bank at the end of ${formatMonth(month)} (below 0 when the bank is overdrawn), and what the machinery is worth.`}{' '}
+        Prepaid: advance rent (or other payments) for months still to come, as left at the month end; it goes down each month as it is used.
         Empty drums and cans go in the stock count, as packing material.
       </p>
     </form>
@@ -127,7 +134,8 @@ export function SavedFiguresList({ list, current, query }: { list: OwnerFigures[
           <li key={f.month} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm ${f.month === current ? 'bg-sky-50/70' : ''}`}>
             <span className="w-24 font-medium text-zinc-900">{formatMonth(f.month)}</span>
             <span className="flex-1 min-w-[10rem] text-zinc-600 tabular-nums">
-              Cash {f.cash_bank < 0 ? `(${formatRs(-f.cash_bank)})` : formatRs(f.cash_bank)} · Machinery {formatRs(f.machinery)}
+              Cash {f.cash_bank < 0 ? `(${formatRs(-f.cash_bank)})` : formatRs(f.cash_bank)} · Machinery {formatRs(f.machinery)} · Prepaid{' '}
+              {formatRs(f.prepaid)}
             </span>
             <span className="flex items-center gap-1">
               {f.month !== current && (

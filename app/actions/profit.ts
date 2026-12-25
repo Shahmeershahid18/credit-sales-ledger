@@ -90,7 +90,7 @@ export async function deleteStockCountAction(month: string): Promise<Result> {
   }
 }
 
-/** Removes the cash and bank and machinery saved for `month` (YYYY-MM) */
+/** Removes the cash and bank, machinery and prepaid saved for `month` (YYYY-MM) */
 export async function deleteOwnerFiguresAction(month: string): Promise<Result> {
   try {
     await requireUser();
@@ -104,16 +104,19 @@ export async function deleteOwnerFiguresAction(month: string): Promise<Result> {
   }
 }
 
-/** Saves the cash and bank and machinery at the end of `month` (YYYY-MM); both empty removes them */
-export async function saveOwnerFiguresAction(month: string, input: { cash_bank: string | number; machinery: string | number }): Promise<Result> {
+/** Saves the cash and bank, machinery and prepaid at the end of `month` (YYYY-MM); all empty removes them */
+export async function saveOwnerFiguresAction(
+  month: string,
+  input: { cash_bank: string | number; machinery: string | number; prepaid: string | number }
+): Promise<Result> {
   try {
     await requireUser();
     const m = MonthSchema.safeParse(month);
     if (!m.success) return { success: false, error: firstIssue(m.error) };
-    if (String(input.cash_bank).trim() === '' && String(input.machinery).trim() === '') {
+    if ([input.cash_bank, input.machinery, input.prepaid].every((v) => String(v ?? '').trim() === '')) {
       await deleteOwnerFigures(m.data);
     } else {
-      const parsed = OwnerFiguresSchema.safeParse({ cash_bank: input.cash_bank || 0, machinery: input.machinery || 0 });
+      const parsed = OwnerFiguresSchema.safeParse({ cash_bank: input.cash_bank || 0, machinery: input.machinery || 0, prepaid: input.prepaid || 0 });
       if (!parsed.success) return { success: false, error: firstIssue(parsed.error) };
       await saveOwnerFigures(m.data, parsed.data);
     }

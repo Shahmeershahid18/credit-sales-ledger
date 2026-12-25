@@ -203,11 +203,12 @@ export function createSampleData(): {
     s.cost_rate = own ?? COST_PRICES[s.material] ?? null;
   }
 
-  // Cash and bank, and machinery, at the end of the months that are counted
+  // Cash and bank, machinery and advance rent left, at the end of the months that are counted
   const ownerFigures: OwnerFigures[] = months.slice(0, 3).map((m, i) => ({
     month: m,
     cash_bank: [495000, 358000, 392500][i],
     machinery: 350000,
+    prepaid: [0, 130000, 65000][i],
     updated_at: `${dayOf(m, 28)}T18:00:00.000Z`,
   }));
 
