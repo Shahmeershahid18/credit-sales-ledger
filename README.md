@@ -109,6 +109,17 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   CSV export. Each party page has a **Monthly quantity** table: months down, one column per material.
   Quantities are added within the same material and unit, plus a **combined total**: kg and tons are added
   together as tons (e.g. 100 kg + 200 kg = 0.3 ton); bags, trucks and other units each get their own combined total.
+- **Payment utilization** under Reports (`/payment-utilization?month=2026-12`, PDF at
+  `/payment-utilization/pdf?month=…`): where the money received from customers in a month went. Each
+  customer payment is a row, with what it paid for: the largest vendors by name (the rest as *Other
+  vendors*), *Salary* (expense categories with "salary" or "wage" in them), *Other expenses* and
+  *Withdrawal*, then what is left. The ledger does not record which receipt paid for what, so each payment
+  out is matched to the oldest money received on or before its date; what was paid before enough came in
+  shows as paid from money before the month (or investment). Only cash, bank and cheques count. Then
+  where the money went (each vendor and expense category, as a % of what was received), the key figures,
+  and each customer's balance: before the month + billed − received − returns and settlements =
+  outstanding. Nothing is typed in for it: every figure links to the customer, vendor or expense
+  entries, where it is changed or deleted. The calculation is in `lib/payment-utilization.ts`.
 - The dashboard's **To receive** and **To pay** net each party's two sides first, so the same money is
   never counted on both sides.
 - In the database, parties live in `customers` (`is_customer`, `is_vendor`). Each `credit_sales` row is

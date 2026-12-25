@@ -25,6 +25,7 @@ import {
 import { buildCustomerMargins, buildItemMargins, buildProfitSummary, costPoints, type CostPoint, buildProfitMonths, convertQuantity, costBook, expensesByCategory, returnUnitCost, stockTotal, type ProfitInputs, type ProfitSale } from './profit';
 import { toStockKind } from './stock';
 import { buildFinancialReport, periodStart, type FinancialReport, type ReportRange } from './financial-position';
+import { buildPaymentUtilization, type PaymentUtilization } from './payment-utilization';
 import { ContactKind, SIDES } from './contacts';
 import {
   AgingRow,
@@ -2445,6 +2446,120 @@ export async function getFinancialReport(
     }),
     savedFigures: figures.list,
     needsUpdate: figures.missing,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payment utilization summary
+// ---------------------------------------------------------------------------
+
+/**
+ * Where the money received from customers in `month` (YYYY-MM) went: vendors, salary, other
+ * expenses and withdrawals, matched to the receipts by date; and what each customer owes.
+ * `noExpenses`: the profit migration has not been run, so expenses and withdrawals are left out.
+ */
+export async function getPaymentUtilization(month: string): Promise<{ data: PaymentUtilization; noExpenses: boolean }> {
+  const start = `${month}-01`;
+  const end = nextMonthStart(month);
+  const thisMonth = getCurrentMonthStr();
+  const ctx = await getCtx();
+
+  if (!ctx) {
+    const d = getDemoData();
+    return {
+      data: buildPaymentUtilization({
+        month,
+        thisMonth,
+        parties: d.customers,
+        sales: d.sales.map((x) => ({ ...x, is_opening: Boolean(x.is_opening) })),
+        payments: d.payments.map((x) => ({ ...x, is_opening: Boolean(x.is_opening) })),
+        entries: d.businessEntries
+          .filter((e) => e.kind !== 'investment' && e.entry_date >= start && e.entry_date < end)
+          .map((e) => ({ ...e, kind: e.kind as 'expense' | 'withdrawal' })),
+      }),
+      noExpenses: false,
+    };
+  }
+
+  const { db, ownerId } = ctx;
+  const [parties, sales, customerPayments, vendorPayments, entries] = await Promise.all([
+    fetchAll((a, b) => db.from('customers').select('id, name').eq('owner_id', ownerId).order('id').range(a, b)),
+    fetchAll((a, b) =>
+      db
+        .from('credit_sales')
+        .select('id, customer_id, kind, sale_date, amount, is_opening')
+        .eq('owner_id', ownerId)
+        .lt('sale_date', end)
+        .order('id')
+        .range(a, b)
+    ),
+    fetchAll((a, b) =>
+      db
+        .from('payments')
+        .select('id, customer_id, kind, payment_date, amount, method, is_opening, created_at')
+        .eq('owner_id', ownerId)
+        .eq('kind', 'customer')
+        .lt('payment_date', end)
+        .order('id')
+        .range(a, b)
+    ),
+    fetchAll((a, b) =>
+      db
+        .from('payments')
+        .select('id, customer_id, kind, payment_date, amount, method, is_opening, created_at')
+        .eq('owner_id', ownerId)
+        .eq('kind', 'vendor')
+        .lt('payment_date', end)
+        .order('id')
+        .range(a, b)
+    ),
+    fetchAll((a, b) =>
+      db
+        .from('business_entries')
+        .select('id, kind, entry_date, amount, category, created_at')
+        .eq('owner_id', ownerId)
+        .in('kind', ['expense', 'withdrawal'])
+        .gte('entry_date', start)
+        .lt('entry_date', end)
+        .order('id')
+        .range(a, b)
+    ).then(
+      (rows) => ({ rows, missing: false }),
+      (err) => {
+        if (err instanceof SchemaUpdateError) return { rows: [], missing: true };
+        throw err;
+      }
+    ),
+  ]);
+
+  const toPayment = (x: (typeof customerPayments)[number]) => ({
+    id: x.id,
+    customer_id: x.customer_id,
+    kind: toKind(x.kind),
+    payment_date: x.payment_date,
+    amount: num(x.amount),
+    method: toPaymentMethod(x.method),
+    is_opening: Boolean(x.is_opening),
+    created_at: x.created_at,
+  });
+
+  return {
+    data: buildPaymentUtilization({
+      month,
+      thisMonth,
+      parties: parties.map((x) => ({ id: x.id, name: x.name })),
+      sales: sales.map((x) => ({ customer_id: x.customer_id, kind: toKind(x.kind), sale_date: x.sale_date, amount: num(x.amount), is_opening: Boolean(x.is_opening) })),
+      payments: [...customerPayments, ...vendorPayments].map(toPayment),
+      entries: entries.rows.map((x) => ({
+        id: x.id,
+        kind: x.kind === 'withdrawal' ? ('withdrawal' as const) : ('expense' as const),
+        entry_date: x.entry_date,
+        amount: num(x.amount),
+        category: x.category,
+        created_at: x.created_at,
+      })),
+    }),
+    noExpenses: entries.missing,
   };
 }
 

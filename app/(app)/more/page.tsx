@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
   AlertCircle,
+  ArrowRightLeft,
   Boxes,
   CalendarClock,
   ChevronRight,
@@ -42,6 +43,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { label: 'Report', href: '/reports', icon: FileBarChart, tone: 'bg-sky-50 text-sky-700' },
       { label: 'Returns', href: '/returns', icon: Undo2, tone: 'bg-sky-50 text-sky-700' },
+      { label: 'Payment utilization', href: '/payment-utilization', icon: ArrowRightLeft, tone: 'bg-sky-50 text-sky-700' },
     ],
   },
   {

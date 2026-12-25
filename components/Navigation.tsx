@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  ArrowRightLeft,
   Scale,
   LayoutDashboard,
   Users,
@@ -49,6 +50,7 @@ const vendorsItem: NavItem = { label: 'Vendors', href: '/vendors', icon: Truck, 
 const billsItem: NavItem = { label: 'Bills to pay', href: '/bills', icon: CalendarClock, match: starts('/bills') };
 const reportItem: NavItem = { label: 'Report', href: '/reports', icon: FileBarChart, match: starts('/reports') };
 const returnsItem: NavItem = { label: 'Returns', href: '/returns', icon: Undo2, match: starts('/returns') };
+const utilizationItem: NavItem = { label: 'Payment utilization', href: '/payment-utilization', icon: ArrowRightLeft, match: starts('/payment-utilization') };
 const positionItem: NavItem = { label: 'Financial position', href: '/financial-position', icon: Scale, match: starts('/financial-position') };
 const profitItem: NavItem = { label: 'Profit & loss', href: '/profit', icon: TrendingUp, match: starts('/profit') };
 const expensesItem: NavItem = { label: 'Expenses', href: '/expenses', icon: Receipt, match: starts('/expenses') };
@@ -58,7 +60,7 @@ const sidebarSections: { title?: string; items: NavItem[] }[] = [
   { items: [dashboardItem] },
   { title: 'Sales', items: [customersItem, overdueItem] },
   { title: 'Purchases', items: [vendorsItem, billsItem] },
-  { title: 'Reports', items: [reportItem, returnsItem] },
+  { title: 'Reports', items: [reportItem, returnsItem, utilizationItem] },
   { title: 'Profit', items: [profitItem, positionItem, expensesItem, stockItem] },
 ];
 
