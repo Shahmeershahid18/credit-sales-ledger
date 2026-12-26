@@ -118,7 +118,9 @@ login, and anything you add is lost when the server restarts. A banner in the ap
   shows as paid from money before the month (or investment). Only cash, bank and cheques count. Then
   where the money went (each vendor and expense category, as a % of what was received), the key figures,
   and each customer's balance: before the month + billed − received − returns and settlements =
-  outstanding. Nothing is typed in for it: every figure links to the customer, vendor or expense
+  outstanding. For a customer you also buy from (raw material from them, finished goods to them), two more
+  columns: what you owe them for purchases, and the net after give and take (outstanding − payable; in
+  brackets when you owe them). The receivable key figure adds up the positive nets, as the dashboard does. Nothing is typed in for it: every figure links to the customer, vendor or expense
   entries, where it is changed or deleted. The calculation is in `lib/payment-utilization.ts`.
 - The dashboard's **To receive** and **To pay** net each party's two sides first, so the same money is
   never counted on both sides.

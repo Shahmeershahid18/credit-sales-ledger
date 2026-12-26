@@ -58,6 +58,8 @@ export type ReceivableRow = {
   received: number; // cash, bank and cheques
   credits: number; // returns and settlements
   outstanding: number; // owed at the end of the month (below 0: an advance)
+  payable: number; // a customer who is also a vendor: what you owe them for purchases at the month end (below 0: you paid ahead)
+  net: number; // after give and take: outstanding - payable (below 0: you owe them), as on the dashboard
 };
 
 export type PaymentUtilization = {
@@ -72,8 +74,8 @@ export type PaymentUtilization = {
   earlierLines: UseLine[];
   receivables: ReceivableRow[];
   receivableTotals: Omit<ReceivableRow, 'customerId' | 'name'>;
-  /** Customers who are also vendors you owe: the dashboard sets the two sides off, and so does `key.receivable` */
-  setOff: { name: string; owedToThem: number }[];
+  /** Some customers are also vendors with a balance: the table shows the purchases side and the net */
+  hasPayable: boolean;
   key: {
     received: number;
     utilized: number; // vendors, salary and other expenses, from this month's receipts
@@ -81,7 +83,7 @@ export type PaymentUtilization = {
     balance: number;
     fromEarlier: number;
     spent: number; // everything paid out in the month
-    receivable: number; // what customers owe at the month end, after setting off what you owe the same parties (as on the dashboard)
+    receivable: number; // what customers owe at the month end, after give and take with the same parties as vendors (as on the dashboard)
   };
 };
 
@@ -213,7 +215,7 @@ export function buildPaymentUtilization(input: UtilizationInputs): PaymentUtiliz
   const owed = new Map<string, ReceivableRow>();
   const rowFor = (id: string) => {
     let r = owed.get(id);
-    if (!r) owed.set(id, (r = { customerId: id, name: partyName(id), previous: 0, billed: 0, received: 0, credits: 0, outstanding: 0 }));
+    if (!r) owed.set(id, (r = { customerId: id, name: partyName(id), previous: 0, billed: 0, received: 0, credits: 0, outstanding: 0, payable: 0, net: 0 }));
     return r;
   };
   for (const s of input.sales) {
@@ -229,28 +231,27 @@ export function buildPaymentUtilization(input: UtilizationInputs): PaymentUtiliz
     else if (MONEY.includes(p.method)) r.received += p.amount;
     else r.credits += p.amount;
   }
-  const receivables = [...owed.values()]
-    .map((r) => {
-      const row = { ...r, previous: round2(r.previous), billed: round2(r.billed), received: round2(r.received), credits: round2(r.credits) };
-      return { ...row, outstanding: round2(row.previous + row.billed - row.received - row.credits) };
-    })
-    .filter((r) => [r.previous, r.billed, r.received, r.credits, r.outstanding].some((v) => Math.abs(v) >= 0.5))
-    .sort((a, b) => b.outstanding - a.outstanding || a.name.localeCompare(b.name));
-  // What you owe each party as a vendor at the month end
+  // What you owe each party as a vendor at the month end (raw material bought from a customer, say)
   const vendorOwed = new Map<string, number>();
   for (const x of input.sales) if (x.kind === 'vendor' && x.sale_date < end) vendorOwed.set(x.customer_id, (vendorOwed.get(x.customer_id) ?? 0) + x.amount);
   for (const p of input.payments) if (p.kind === 'vendor' && p.payment_date < end) vendorOwed.set(p.customer_id, (vendorOwed.get(p.customer_id) ?? 0) - p.amount);
-  const setOff = receivables
-    .map((r) => ({ name: r.name, outstanding: r.outstanding, owedToThem: round2(vendorOwed.get(r.customerId) ?? 0) }))
-    .filter((r) => r.outstanding > 0.5 && r.owedToThem > 0.5)
-    .map(({ name, owedToThem }) => ({ name, owedToThem }));
-  const netOwed = receivables.map((r) => round2(r.outstanding - Math.max(0, vendorOwed.get(r.customerId) ?? 0)));
+  const receivables = [...owed.values()]
+    .map((r) => {
+      const row = { ...r, previous: round2(r.previous), billed: round2(r.billed), received: round2(r.received), credits: round2(r.credits) };
+      const outstanding = round2(row.previous + row.billed - row.received - row.credits);
+      const payable = round2(vendorOwed.get(r.customerId) ?? 0);
+      return { ...row, outstanding, payable, net: round2(outstanding - payable) };
+    })
+    .filter((r) => [r.previous, r.billed, r.received, r.credits, r.outstanding, r.payable].some((v) => Math.abs(v) >= 0.5))
+    .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name));
   const receivableTotals = {
     previous: sum(receivables.map((r) => r.previous)),
     billed: sum(receivables.map((r) => r.billed)),
     received: sum(receivables.map((r) => r.received)),
     credits: sum(receivables.map((r) => r.credits)),
     outstanding: sum(receivables.map((r) => r.outstanding)),
+    payable: sum(receivables.map((r) => r.payable)),
+    net: sum(receivables.map((r) => r.net)),
   };
 
   return {
@@ -264,7 +265,7 @@ export function buildPaymentUtilization(input: UtilizationInputs): PaymentUtiliz
     earlierLines: toLines(earlierDetail),
     receivables,
     receivableTotals,
-    setOff,
+    hasPayable: receivables.some((r) => Math.abs(r.payable) >= 0.5),
     key: {
       received,
       utilized: round2(totalUsed - withdrawn),
@@ -272,18 +273,10 @@ export function buildPaymentUtilization(input: UtilizationInputs): PaymentUtiliz
       balance: round2(received - totalUsed),
       fromEarlier: earlierTotal,
       spent: round2(totalUsed + earlierTotal),
-      receivable: sum(netOwed.filter((v) => v > 0)),
+      receivable: sum(receivables.map((r) => r.net).filter((v) => v > 0)),
     },
   };
 }
-
-/** Why the receivable key figure is below the customers' total: who it is set off against */
-export const setOffNote = (u: PaymentUtilization) =>
-  u.setOff.length
-    ? `After setting off what you owe the same parties as vendors: ${u.setOff
-        .map((x) => `${x.name} ${Math.round(x.owedToThem).toLocaleString('en-PK')}`)
-        .join(', ')} (as on the dashboard).`
-    : null;
 
 /** "December 2026", or "December 2026 (so far)" for the running month */
 export const utilizationPeriod = (u: PaymentUtilization) => `${formatMonth(u.month)}${u.isCurrent ? ' (so far)' : ''}`;

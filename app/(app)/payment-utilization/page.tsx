@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { AlertTriangle, Info } from 'lucide-react';
 import { getPaymentUtilization } from '@/lib/queries';
 import { formatMonth, getCurrentMonthStr, isValidMonthStr } from '@/lib/format';
-import { setOffNote, utilizationPeriod, type PaymentUtilization } from '@/lib/payment-utilization';
+import { utilizationPeriod, type PaymentUtilization } from '@/lib/payment-utilization';
 import { MonthPicker } from '@/components/MonthPicker';
 import { PdfActions } from '@/components/PdfActions';
 import { PageHeader, cardClass } from '@/components/ui';
@@ -232,9 +232,11 @@ function KeyFigures({ u, monthName }: { u: PaymentUtilization; monthName: string
     ...(u.key.fromEarlier > 0 ? ([[`Paid from money before ${monthName}`, u.key.fromEarlier]] as [string, number][]) : []),
     ['Receivable from customers', u.key.receivable],
   ];
-  const note = setOffNote(u);
   return (
-    <Section title="3. Key figures" note={note ? `Receivable from customers: ${note}` : undefined}>
+    <Section
+      title="3. Key figures"
+      note={u.hasPayable ? 'Receivable from customers is after give and take with customers you also buy from (table 4), as on the dashboard.' : undefined}
+    >
       <ul className="divide-y divide-zinc-100 text-sm">
         {rows.map(([label, value, total]) => (
           <li key={label} className={`px-4 py-2.5 flex justify-between gap-3 ${total ? 'bg-sky-50/70 font-semibold text-zinc-900' : 'text-zinc-700'}`}>
@@ -249,9 +251,18 @@ function KeyFigures({ u, monthName }: { u: PaymentUtilization; monthName: string
 
 function Receivables({ u }: { u: PaymentUtilization }) {
   const credits = u.receivableTotals.credits !== 0;
+  const both = u.hasPayable;
   const t = u.receivableTotals;
   return (
-    <Section title="4. Customer receivables" note="Outstanding = before the month + billed - received - returns and settlements. Below 0 (in brackets): an advance.">
+    <Section
+      title="4. Customer receivables"
+      note={
+        <>
+          Outstanding = before the month + billed - received - returns and settlements. Below 0 (in brackets): an advance.
+          {both && ' For a customer you also buy from (raw material, say): Net = outstanding - what you owe them for purchases. Below 0 (in brackets): you owe them.'}
+        </>
+      }
+    >
       {u.receivables.length === 0 ? (
         <p className="px-4 py-6 text-sm text-zinc-600 text-center">No customer owes anything.</p>
       ) : (
@@ -265,6 +276,8 @@ function Receivables({ u }: { u: PaymentUtilization }) {
                 <th className={`${th} text-right`}>Received</th>
                 {credits && <th className={`${th} text-right`}>Returns, settled</th>}
                 <th className={`${th} text-right`}>Outstanding</th>
+                {both && <th className={`${th} text-right`}>Payable to them (purchases)</th>}
+                {both && <th className={`${th} text-right`}>Net (after give and take)</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 text-zinc-700">
@@ -280,6 +293,20 @@ function Receivables({ u }: { u: PaymentUtilization }) {
                   <td className={`${td} text-right`}>{n(r.received)}</td>
                   {credits && <td className={`${td} text-right`}>{n(r.credits)}</td>}
                   <td className={`${td} text-right font-medium text-zinc-900`}>{n(r.outstanding) === '-' ? '0' : n(r.outstanding)}</td>
+                  {both && (
+                    <td className={`${td} text-right`}>
+                      {Math.abs(r.payable) >= 0.5 ? (
+                        <Link href={`/vendors/${r.customerId}`} className={linkClass}>
+                          {n(r.payable)}
+                        </Link>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                  )}
+                  {both && (
+                    <td className={`${td} text-right font-semibold ${r.net < -0.5 ? 'text-rose-700' : 'text-zinc-900'}`}>{n(r.net) === '-' ? '0' : n(r.net)}</td>
+                  )}
                 </tr>
               ))}
               <tr className="bg-sky-50/70 font-semibold text-zinc-900">
@@ -289,6 +316,8 @@ function Receivables({ u }: { u: PaymentUtilization }) {
                 <td className={`${td} text-right`}>{n(t.received)}</td>
                 {credits && <td className={`${td} text-right`}>{n(t.credits)}</td>}
                 <td className={`${td} text-right`}>{n(t.outstanding)}</td>
+                {both && <td className={`${td} text-right`}>{n(t.payable)}</td>}
+                {both && <td className={`${td} text-right`}>{n(t.net)}</td>}
               </tr>
             </tbody>
           </table>

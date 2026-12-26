@@ -1,7 +1,7 @@
 import React from 'react';
 import { Document, Page, StyleSheet, Text, View, type Styles } from '@react-pdf/renderer';
 import { formatMonth } from '@/lib/format';
-import { setOffNote, utilizationPeriod, type PaymentUtilization } from '@/lib/payment-utilization';
+import { utilizationPeriod, type PaymentUtilization, type ReceivableRow } from '@/lib/payment-utilization';
 
 // Payment Utilization Summary, laid out like the owner's sample: the receipts and what each
 // paid for, where the money went, the key figures and what customers owe. The built-in
@@ -75,17 +75,29 @@ export function PaymentUtilizationDocument({ ledgerName, data: u, generatedOn }:
   ];
 
   const balanceShare = u.totals.received ? Math.round((u.totals.balance / u.totals.received) * 1000) / 10 : 0;
+  // Table 4: the columns that apply (returns, and the purchases side of customers you also buy from)
   const credits = u.receivableTotals.credits !== 0;
-  const recCols = credits ? [32, 13.6, 13.6, 13.6, 13.6, 13.6] : [36, 16, 16, 16, 16];
-  const recRow = (name: string, r: { previous: number; billed: number; received: number; credits: number; outstanding: number }) =>
-    [
-      { text: name, width: recCols[0] },
-      { text: n(r.previous), width: recCols[1], right: true },
-      { text: n(r.billed), width: recCols[2], right: true },
-      { text: n(r.received), width: recCols[3], right: true },
-      ...(credits ? [{ text: n(r.credits), width: recCols[4], right: true }] : []),
-      { text: n(r.outstanding, '0'), width: recCols[recCols.length - 1], right: true },
-    ];
+  const both = u.hasPayable;
+  type Amounts = Omit<ReceivableRow, 'customerId' | 'name'>;
+  const recColumns: { head: string; value: (r: Amounts) => string }[] = [
+    { head: 'Before the month', value: (r) => n(r.previous) },
+    { head: 'Bill amount', value: (r) => n(r.billed) },
+    { head: 'Received', value: (r) => n(r.received) },
+    ...(credits ? [{ head: 'Returns, settled', value: (r: Amounts) => n(r.credits) }] : []),
+    { head: both ? 'Outstanding' : 'Outstanding (to receive)', value: (r) => n(r.outstanding, '0') },
+    ...(both
+      ? [
+          { head: 'Payable to them (purchases)', value: (r: Amounts) => n(r.payable) },
+          { head: 'Net (after give and take)', value: (r: Amounts) => n(r.net, '0') },
+        ]
+      : []),
+  ];
+  const nameWidth = recColumns.length > 5 ? 24 : 36;
+  const recWidth = (100 - nameWidth) / recColumns.length;
+  const recRow = (name: string, r: Amounts) => [
+    { text: name, width: nameWidth },
+    ...recColumns.map((c) => ({ text: c.value(r), width: recWidth, right: true })),
+  ];
 
   const key: [string, number, boolean?][] = [
     ['Total Received', u.key.received],
@@ -186,7 +198,11 @@ export function PaymentUtilizationDocument({ ledgerName, data: u, generatedOn }:
           ))}
         </View>
 
-        {setOffNote(u) && <Text style={[s.note, { marginHorizontal: 90 }]}>Receivable from Customers: {plain(setOffNote(u) ?? '')}</Text>}
+        {both && (
+          <Text style={[s.note, { marginHorizontal: 90 }]}>
+            Receivable from Customers is after give and take with customers you also buy from (table 4), as on the dashboard.
+          </Text>
+        )}
 
         <Text style={s.section}>4. Customer Receivables</Text>
         {u.receivables.length === 0 ? (
@@ -195,14 +211,7 @@ export function PaymentUtilizationDocument({ ledgerName, data: u, generatedOn }:
           <View style={s.table}>
             <Row
               style={s.head}
-              cells={[
-                { text: 'Customer', width: recCols[0] },
-                { text: 'Before the month', width: recCols[1], right: true },
-                { text: 'Bill amount', width: recCols[2], right: true },
-                { text: 'Received', width: recCols[3], right: true },
-                ...(credits ? [{ text: 'Returns, settled', width: recCols[4], right: true }] : []),
-                { text: 'Outstanding (to receive)', width: recCols[recCols.length - 1], right: true },
-              ]}
+              cells={[{ text: 'Customer', width: nameWidth }, ...recColumns.map((c) => ({ text: c.head, width: recWidth, right: true }))]}
             />
             {u.receivables.map((r) => (
               <Row key={r.customerId} cells={recRow(r.name, r)} />
@@ -210,7 +219,10 @@ export function PaymentUtilizationDocument({ ledgerName, data: u, generatedOn }:
             <Row style={s.total} cells={recRow('TOTAL', u.receivableTotals)} />
           </View>
         )}
-        <Text style={s.note}>Outstanding = before the month + bill amount - received{credits ? ' - returns and settlements' : ''}. In brackets: an advance.</Text>
+        <Text style={s.note}>
+          Outstanding = before the month + bill amount - received{credits ? ' - returns and settlements' : ''}. In brackets: an advance.
+          {both ? ' Net = outstanding - what you owe the same party for purchases (raw material, say); in brackets: you owe them.' : ''}
+        </Text>
 
         <View style={s.footer} fixed>
           <Text>
